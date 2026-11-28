@@ -518,8 +518,10 @@ async function waitGen(page, min, ms) {
       const before = await p3.textContent('#status');
       await p3.click('#team-zwilling');
       if ((await p3.getAttribute('#team-zwilling', 'aria-pressed')) !== 'true') throw new Error('Auswahl nicht markiert');
+      // the status line is redrawn with the next frame
+      await p3.waitForFunction(() => /Zwilling/.test(document.querySelector('#status').textContent), null, { timeout: 5000 });
       const after = await p3.textContent('#status');
-      if (!/Zwilling/.test(after) || before === after) throw new Error(`Status: ${after}`);
+      if (before === after) throw new Error(`Status unverändert: ${after}`);
       if ((await gen(p3)) < 1) throw new Error('Generation nach Teamwechsel verloren');
       await p3.click('#team-prototyp');
       noErrors3();
@@ -555,6 +557,7 @@ async function waitGen(page, min, ms) {
       await p3.click('#tab-training');
       await p3.waitForTimeout(300);
       await p3.click('#tab-rennen');
+      await p3.waitForSelector('#view-rennen', { state: 'visible' });
       const label = (await p3.textContent('#btn-race')).trim();
       if (!/Rennen starten/.test(label)) throw new Error(`Knopf zeigt: ${label}`);
       noErrors3();
@@ -567,7 +570,8 @@ async function waitGen(page, min, ms) {
       const pts = Array.from({ length: 73 }, (_, i) => [box.x + box.width * (0.5 + 0.2 * Math.cos((i / 72) * 2 * Math.PI)), box.y + box.height * (0.5 + 0.32 * Math.sin((i / 72) * 2 * Math.PI))]);
       await p3.mouse.move(...pts[0]); await p3.mouse.down(); for (const q of pts) await p3.mouse.move(...q); await p3.mouse.up();
       await p3.click('#tab-rennen');
-      if (await p3.isDisabled('#race-track-drawn')) throw new Error('gezeichnete Strecke nicht wählbar');
+      await p3.waitForSelector('#view-rennen', { state: 'visible' });
+      await p3.waitForFunction(() => !document.querySelector('#race-track-drawn').disabled, null, { timeout: 5000 }).catch(() => { throw new Error('gezeichnete Strecke nicht wählbar'); });
       await p3.click('#race-track-drawn');
       await p3.click('#race-speed-max');
       await p3.click('#btn-race');
