@@ -531,6 +531,7 @@ async function waitGen(page, min, ms) {
       await p3.click('#tab-rennen');
       await p3.waitForSelector('#view-rennen', { state: 'visible' });
       if (await p3.isDisabled('#btn-race')) throw new Error('Rennen trotz Liga nicht startbar');
+      if (!/Qualifying/.test(await p3.textContent('#view-rennen'))) throw new Error('Qualifying wird nicht erklärt');
       await p3.click('#race-speed-max');
       await p3.click('#btn-race');
       await p3.waitForFunction(() => /Rennen beendet/.test(document.querySelector('#race-msg').textContent), null, { timeout: 180000 });
