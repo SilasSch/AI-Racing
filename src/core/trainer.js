@@ -78,9 +78,9 @@ export function validationTracks() {
 }
 
 function startTrack(trainer) {
-  const seed = trainingTrackSeed(trainer.seed, trainer.gen, trainer.trackIndex);
+  const seed = trainingTrackSeed(trainer.trackSeed, trainer.gen, trainer.trackIndex);
   const track = generateTrack(seed, trainer.difficulty);
-  trainer.raceSeconds = pickSeconds(trainer.rules, trainer.seed, trainer.gen);
+  trainer.raceSeconds = pickSeconds(trainer.rules, trainer.trackSeed, trainer.gen);
   trainer.world = createWorld(track, trainer.rules, trainer.spec, trainer.sizes, trainer.genomes, { seconds: trainer.raceSeconds });
 }
 
@@ -94,6 +94,35 @@ function resetAccumulators(trainer) {
     trainer.laps = new Float64Array(count);
     trainer.retired = new Uint8Array(count);
   }
+}
+
+/**
+ * A driver net with more inputs and wider hidden layers that computes exactly what the
+ * original computes: old weights stay where they belong, everything new starts at zero.
+ * A new hidden node then outputs zero and nothing listens to it, until mutation changes that.
+ * @returns {Float32Array|null} null if the nets do not fit together
+ */
+export function widenDriver(genome, fromSizes, toSizes) {
+  if (!genome || !Array.isArray(fromSizes) || !Array.isArray(toSizes)) return null;
+  const layers = fromSizes.length;
+  if (layers !== toSizes.length || fromSizes[layers - 1] !== toSizes[layers - 1]) return null;
+  for (let l = 0; l < layers; l++) if (toSizes[l] < fromSizes[l]) return null;
+  if (genome.length !== genomeLength(fromSizes)) return null;
+  const out = new Float32Array(genomeLength(toSizes));
+  let p = 0, q = 0;
+  for (let l = 1; l < layers; l++) {
+    const oldIn = fromSizes[l - 1], newIn = toSizes[l - 1];
+    for (let j = 0; j < toSizes[l]; j++) {
+      if (j < fromSizes[l]) {
+        for (let i = 0; i < oldIn; i++) out[q + i] = genome[p + i];
+        out[q + newIn] = genome[p + oldIn]; // bias
+        p += oldIn + 1;
+      }
+      q += newIn + 1;
+    }
+  }
+  for (let i = 0; i < out.length; i++) if (!Number.isFinite(out[i])) return null;
+  return out;
 }
 
 /**
@@ -138,7 +167,7 @@ export function createTrainer(opts = {}) {
   if (drivers) {
     if (!Array.isArray(drivers.genomes) || !drivers.genomes.length || !Array.isArray(drivers.sizes)) return null;
     if (!(drivers.difficulty >= 0 && drivers.difficulty <= 1)) return null;
-    hidden = drivers.sizes.slice(1, -1);
+    hidden = opts.hidden ?? drivers.sizes.slice(1, -1); // a wider net may start from a narrower driver
   }
   const sizes = [rules.channels.length, ...hidden, 2];
   const rng = createRng(hashSeed(3, seed));
@@ -146,7 +175,7 @@ export function createTrainer(opts = {}) {
   for (let i = 0; i < evo.popSize; i++) {
     let driver;
     if (drivers) {
-      driver = expandDriver(drivers.genomes[i % drivers.genomes.length], drivers.sizes, sizes);
+      driver = widenDriver(drivers.genomes[i % drivers.genomes.length], drivers.sizes, sizes);
       if (!driver) return null;
     } else {
       driver = randomGenome(sizes, rng);
@@ -162,6 +191,16 @@ export function createTrainer(opts = {}) {
   }
   const trainer = {
     seed, rules, spec: opts.spec ?? CAR, sizes, evo, rng,
+    // Tracks and race lengths follow trackSeed, evolution follows seed. Trainers that share
+    // a trackSeed drive the same tracks without sharing their random mutations.
+    trackSeed: opts.trackSeed === undefined ? seed : normalizeSeed(opts.trackSeed),
+    // lockstep: after each generation the trainer waits for beginGeneration, and leaves
+    // the difficulty to whoever coordinates several trainers.
+    lockstep: Boolean(opts.lockstep),
+    waiting: false,
+    // Shifts the generations in which the champion is tested, so several trainers that run
+    // side by side do not all test in the same generation.
+    testOffset: Number.isInteger(opts.testOffset) && opts.testOffset > 0 ? opts.testOffset : 0,
     gen: 0, // generations completed
     difficulty: drivers ? drivers.difficulty : 0,
     // Generations in which the driver net stays as it is and only the strategy net evolves.
@@ -230,10 +269,10 @@ function finishGeneration(trainer) {
   trainer.history.push(stats);
   trainer.champion = Float32Array.from(trainer.genomes[best]);
 
-  if (stats.eliteClean !== null && stats.eliteClean >= CLEAN_NEEDED) {
+  if (!trainer.lockstep && stats.eliteClean !== null && stats.eliteClean >= CLEAN_NEEDED) {
     trainer.difficulty = Math.min(1, Math.round((trainer.difficulty + DIFFICULTY_STEP) * 10) / 10);
   }
-  if (trainer.gen % TEST_EVERY === 0) {
+  if ((trainer.gen + trainer.testOffset) % TEST_EVERY === 0) {
     const result = runTest(trainer.champion, trainer);
     trainer.tests.push({ gen: trainer.gen, passed: result.passed, meanSpeed: result.meanSpeed });
     // Champions come and go with their luck on three tracks. Keep the one that proved
@@ -255,6 +294,7 @@ function finishGeneration(trainer) {
  * @returns {boolean} true if a generation was completed during this call
  */
 export function advance(trainer, maxSteps) {
+  if (trainer.waiting) return false;
   let left = maxSteps;
   while (left > 0) {
     if (!trainer.world.done) {
@@ -264,12 +304,29 @@ export function advance(trainer, maxSteps) {
     if (trainer.world.done) {
       finishTrack(trainer);
       const generationDone = trainer.trackIndex >= trainer.rules.tracksPerGen;
-      if (generationDone) finishGeneration(trainer);
+      if (generationDone) {
+        finishGeneration(trainer);
+        if (trainer.lockstep) {
+          trainer.waiting = true; // the next generation starts with beginGeneration
+          return true;
+        }
+      }
       startTrack(trainer);
       if (generationDone) return true;
     }
   }
   return false;
+}
+
+/**
+ * Starts the next generation of a waiting lockstep trainer, optionally on a new difficulty.
+ * Whoever coordinates several trainers calls this once all of them have finished.
+ */
+export function beginGeneration(trainer, difficulty) {
+  if (Number.isFinite(difficulty)) trainer.difficulty = Math.min(1, Math.max(0, difficulty));
+  trainer.waiting = false;
+  resetAccumulators(trainer);
+  startTrack(trainer);
 }
 
 /** Runs the current generation to its end and returns its statistics. */
@@ -329,6 +386,10 @@ export function serialize(trainer) {
     rules: trainer.rules.id,
     spec: { ...trainer.spec },
     seed: trainer.seed,
+    trackSeed: trainer.trackSeed,
+    lockstep: trainer.lockstep,
+    waiting: trainer.waiting,
+    testOffset: trainer.testOffset,
     sizes: [...trainer.sizes],
     evo: { ...trainer.evo },
     rngState: trainer.rng.state,
@@ -349,11 +410,17 @@ const isCount = (v) => Number.isInteger(v) && v >= 0;
 const isNumber = (v) => typeof v === 'number' && Number.isFinite(v);
 
 /** @returns a trainer, or null if the data is from another version or damaged. Never throws. */
-export function restoreTrainer(data) {
+export function restoreTrainer(data, overrides) {
   try {
     if (!data || typeof data !== 'object' || data.version !== VERSION) return null;
-    const rules = ruleSet(data.rules);
+    // A caller may bring its own variant of a rule set (a team's car); it must be the same kind.
+    if (overrides?.rules && overrides.rules.id !== data.rules) return null;
+    const rules = overrides?.rules ?? ruleSet(data.rules);
     if (!rules) return null;
+    const trackSeed = data.trackSeed ?? data.seed; // states saved before this field existed
+    if (!isCount(trackSeed)) return null;
+    const testOffset = data.testOffset ?? 0;
+    if (!isCount(testOffset)) return null;
     const { sizes, evo, spec } = data;
     if (!Array.isArray(sizes) || sizes.length < 2 || !sizes.every((s) => Number.isInteger(s) && s > 0)) return null;
     if (sizes[0] !== rules.channels.length || sizes[sizes.length - 1] !== 2) return null;
@@ -389,6 +456,10 @@ export function restoreTrainer(data) {
     rng.state = data.rngState;
     const trainer = {
       seed: data.seed, rules, spec: { ...spec }, sizes: [...sizes], evo: { ...evo }, rng,
+      trackSeed,
+      lockstep: data.lockstep === true,
+      waiting: data.lockstep === true && data.waiting === true,
+      testOffset,
       gen: data.gen,
       difficulty: data.difficulty,
       freezeGens: rules.strategy ? freezeGens : 0,

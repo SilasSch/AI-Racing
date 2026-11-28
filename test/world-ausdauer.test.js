@@ -112,7 +112,7 @@ test('mit Box in jeder Runde: Stopps, voller Tank, Rennen endet mit der Zeit', (
   assert.equal(c.laps, c.stops);
   assert.ok(c.cond.fuel > 0);
   assert.equal(c.stints.length, c.stops + 1);
-  assert.ok(c.pitTime > c.stops * RULES_AUSDAUER.pit.base);
+  assert.ok(c.pitTime >= (c.stops - 1) * RULES_AUSDAUER.pit.base, `pitTime ${c.pitTime}`); // the last stop may be cut off by the end
 });
 
 test('Stopp dauert so lange wie pitDuration, und das Auto steht dabei', () => {
@@ -272,4 +272,20 @@ test('Welt im Modus fahren kennt keinen Zustand und keine Box', () => {
   const w = createWorld(track, RULES_FAHREN, CAR, [12, 4, 2], [g]);
   assert.equal(w.cars[0].cond, undefined);
   assert.equal(w.cars[0].pit, undefined);
+});
+
+test('Standzeit zählt nur, was wirklich gestanden wurde; Stints und Standzeit ergeben die Rennzeit', () => {
+  const probe = race(ALWAYS, { seconds: 320 });
+  while (!probe.cars[0].pit) stepWorld(probe);
+  const entry = probe.cars[0].time;
+  const w = race(ALWAYS, { seconds: entry + 3 }); // the race ends three seconds into the first stop
+  runToEnd(w);
+  const c = w.cars[0];
+  assert.equal(c.stops, 1);
+  near(c.pitTime, 3, DT * 1.5);
+  const full = race(ALWAYS, { seconds: 320 });
+  runToEnd(full);
+  const f = full.cars[0];
+  const driven = f.stints.reduce((sum, s) => sum + ((s.end ?? f.time) - s.start), 0);
+  near(driven + f.pitTime, f.time, DT * (f.stops + 2));
 });

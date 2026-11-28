@@ -1,7 +1,7 @@
 // Canvas drawing needs concrete colours. They come from the page's CSS tokens,
 // so canvases follow the light and dark theme like everything else.
 
-const TOKENS = ['bg', 'surface', 'ink', 'ink-2', 'line', 'asphalt', 'kerb', 'infield', 'car', 'car-out', 'lead', 'lead-car', 'ray', 'pos', 'neg'];
+const TOKENS = ['bg', 'surface', 'ink', 'ink-2', 'line', 'asphalt', 'kerb', 'infield', 'car', 'car-out', 'lead', 'lead-car', 'ray', 'pos', 'neg', 'series-1', 'series-2', 'series-3'];
 
 export function readTheme() {
   const style = getComputedStyle(document.documentElement);

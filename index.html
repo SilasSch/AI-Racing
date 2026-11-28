@@ -20,6 +20,7 @@
   --ray: #8a2be2;
   --series-1: #257de0;       /* training */
   --series-2: #f47230;       /* test tracks */
+  --series-3: #00b894;       /* third team */
   --pos: #ec4647;            /* net: positive */
   --neg: #257de0;            /* net: negative */
   --focus: #257de0;
@@ -32,14 +33,14 @@
   :root:not([data-theme="light"]) {
     --bg: #0d0f13; --surface: #171a20; --ink: #eceef2; --ink-2: #9aa1af; --line: #2a2e38; --grid: #242833;
     --asphalt: #3d4350; --kerb: #6a7180; --infield: #12151a; --car: #eef0f4; --car-out: #6a7180;
-    --lead: #c08bff; --lead-car: #d9b8ff; --ray: #c08bff; --series-1: #338ced; --series-2: #e76624; --pos: #eb6263; --neg: #338ced;
+    --lead: #c08bff; --lead-car: #d9b8ff; --ray: #c08bff; --series-1: #338ced; --series-2: #e76624; --series-3: #00a888; --pos: #eb6263; --neg: #338ced;
     --focus: #6aabf1; --btn: #eceef2; --btn-ink: #0d0f13; color-scheme: dark;
   }
 }
 :root[data-theme="dark"] {
   --bg: #0d0f13; --surface: #171a20; --ink: #eceef2; --ink-2: #9aa1af; --line: #2a2e38; --grid: #242833;
   --asphalt: #3d4350; --kerb: #6a7180; --infield: #12151a; --car: #eef0f4; --car-out: #6a7180;
-  --lead: #c08bff; --lead-car: #d9b8ff; --ray: #c08bff; --series-1: #338ced; --series-2: #e76624; --pos: #eb6263; --neg: #338ced;
+  --lead: #c08bff; --lead-car: #d9b8ff; --ray: #c08bff; --series-1: #338ced; --series-2: #e76624; --series-3: #00a888; --pos: #eb6263; --neg: #338ced;
   --focus: #6aabf1; --btn: #eceef2; --btn-ink: #0d0f13; color-scheme: dark;
 }
 
@@ -173,9 +174,44 @@ th { font-weight: 600; color: var(--ink-2); }
 .draw-tools { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; padding: 12px 16px; border-top: 1px solid var(--line); }
 .draw-tools .field { flex: 0 1 220px; }
 #view-zeichnen .panel { max-width: 880px; }
+.team-picker { display: flex; flex-wrap: wrap; gap: 8px; }
+.team-picker button { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px 6px 6px; }
+.team-picker button[aria-pressed="true"] { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
+.badge {
+  display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 4px; flex: none;
+  font: 700 13px var(--font-display); color: #fff; background: var(--ink-2);
+}
+.badge.series-1 { background: var(--series-1); }
+.badge.series-2 { background: var(--series-2); }
+.badge.series-3 { background: var(--series-3); }
+.badge.ink { background: var(--ink); color: var(--surface); }
+.league { padding: 14px 16px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; }
+.data { width: 100%; }
+.data th, .data td { text-align: right; padding: 5px 0 5px 10px; }
+.data th:first-child, .data td:first-child, .data .name { text-align: left; padding-left: 0; }
+.data .name { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+.data tr.out td { color: var(--ink-2); }
+.race-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); gap: 18px; align-items: start; }
+.data th.left { text-align: left; }
+#cv-race { aspect-ratio: 14 / 9; border-radius: 5px 5px 0 0; background: var(--infield); }
+.race-setup { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; padding: 12px 16px; border-top: 1px solid var(--line); }
+.race-setup .field { flex: 1 1 220px; }
+#strategy { display: block; width: 100%; height: auto; }
+#strategy text { font: 12px var(--font-body); fill: var(--ink-2); font-variant-numeric: tabular-nums; }
+#strategy .label { font: 600 13px var(--font-display); fill: var(--ink); }
+#strategy .lane { fill: var(--grid); }
+#strategy .stint.series-1 { fill: var(--series-1); }
+#strategy .stint.series-2 { fill: var(--series-2); }
+#strategy .stint.series-3 { fill: var(--series-3); }
+#strategy .stint.ink { fill: var(--ink); }
+#strategy .now { stroke: var(--ink); stroke-width: 1; }
+#strategy .tick { stroke: var(--line); stroke-width: 1; }
+#strategy .out { stroke: var(--ink); stroke-width: 2; }
+.scroll-x { overflow-x: auto; }
 
 @media (max-width: 860px) {
   .bench { grid-template-columns: minmax(0, 1fr); }
+  .race-grid { grid-template-columns: minmax(0, 1fr); }
   h1 { font-size: 26px; }
   #cv-net { aspect-ratio: 16 / 10; }
 }
@@ -200,6 +236,7 @@ th { font-weight: 600; color: var(--ink-2); }
     </div>
     <nav class="tabs" aria-label="Ansicht">
       <a class="tab" id="tab-training" href="#training">Training</a>
+      <a class="tab" id="tab-rennen" href="#rennen">Rennen</a>
       <a class="tab" id="tab-zeichnen" href="#zeichnen">Strecke zeichnen</a>
     </nav>
   </header>
@@ -210,22 +247,24 @@ th { font-weight: 600; color: var(--ink-2); }
         <div class="seg" role="group" aria-label="Modus">
           <button id="mode-fahren" type="button" aria-pressed="true">Fahren lernen</button>
           <button id="mode-ausdauer" type="button" aria-pressed="false">Ausdauer</button>
+          <button id="mode-teams" type="button" aria-pressed="false">Teams</button>
         </div>
         <p class="muted" id="mode-note"></p>
       </div>
+      <div class="team-picker" id="team-picker" role="group" aria-label="Team, das die Strecke zeigt" hidden></div>
       <div class="bench">
         <section class="panel" aria-label="Strecke">
           <div class="track-wrap"><canvas id="cv-track" role="img" aria-label="Draufsicht auf die Strecke mit allen Autos der Generation"></canvas></div>
           <div class="statusline" id="status" aria-live="off"></div>
           <div class="choice" id="start-choice" hidden>
-            <h3>Womit soll „Ausdauer“ beginnen?</h3>
+            <h3 id="choice-title">Womit soll „Ausdauer“ beginnen?</h3>
             <div class="choice-row">
               <button class="primary" id="btn-from-drivers" type="button">Mit meinem besten Fahrer starten</button>
               <span id="drivers-why"></span>
             </div>
             <div class="choice-row">
               <button id="btn-from-zero" type="button">Von null starten</button>
-              <span>60 Zufallsnetze. Sie müssen Fahren und Boxenstrategie zugleich lernen, das dauert deutlich länger.</span>
+              <span id="zero-why">60 Zufallsnetze. Sie müssen Fahren und Boxenstrategie zugleich lernen, das dauert deutlich länger.</span>
             </div>
             <p class="hint" id="start-note" hidden>Der Fahrer aus „Fahren lernen“ passt nicht. Ausdauer beginnt mit Zufallsnetzen.</p>
           </div>
@@ -280,6 +319,11 @@ th { font-weight: 600; color: var(--ink-2); }
             <p class="radio" id="radio"></p>
             <p class="muted" style="font-size:13px">Die Kachel „Stopps“ zählt die Boxenstopps des besten Autos je Rennen in der letzten Generation.</p>
           </div>
+          <div class="league" id="league" hidden>
+            <h2>Liga, letzte Generation</h2>
+            <div class="scroll-x"><table class="data" id="league-table"></table></div>
+            <p class="muted" style="font-size:13px">Tempo und Stopps des besten Autos je Team. Alle Teams fahren dieselben Strecken.</p>
+          </div>
           <div class="panel-pad">
             <h2>Netz des führenden Autos</h2>
             <canvas id="cv-net" role="img" aria-label="Neuronales Netz des führenden Autos: 12 Eingaben, zwei Zwischenschichten, 2 Ausgaben"></canvas>
@@ -307,6 +351,11 @@ th { font-weight: 600; color: var(--ink-2); }
         </details>
       </section>
 
+      <section class="explain" id="explain-teams" aria-label="Erklärung Teams" hidden>
+        <div><h3>Vier Teams, vier Autos</h3><p id="team-blurbs"></p></div>
+        <div><h3>Gleiche Bedingungen</h3><p>Alle Teams fahren in jeder Generation dieselben Strecken gleich lang und teilen sich eine Schwierigkeit. Sie steigt, wenn mindestens zwei Teams so weit sind. Jedes Team entwickelt sich für sich.</p></div>
+        <div><h3>Das Experiment</h3><p>Kein Team hat eigene Regeln. Ob aus verschiedenen Autos verschiedene Strategien entstehen, zeigt sich erst im Training und im Tab „Rennen“.</p></div>
+      </section>
       <section class="explain" id="explain-ausdauer" aria-label="Erklärung Ausdauer" hidden>
         <div><h3>Was im Ausdauer-Modus dazukommt</h3><p>Reifen bauen ab, erst langsam, dann steil. Sprit wird verbraucht und macht das Auto schwer, ein leerer Tank beendet das Rennen. Die Wand beendet die Fahrt nicht mehr, hinterlässt aber Schaden, der Haftung und Leistung kostet.</p></div>
         <div><h3>Der Boxenfunk ist ein zweites Netz</h3><p>Einmal pro Runde entscheidet es: Box oder nicht, wie viel tanken, neue Reifen, welches Tempo. Niemand hat ihm eine Regel dafür gegeben. Wer zu oft stoppt, verliert Zeit, wer zu selten stoppt, bleibt liegen. Startest du mit deinem besten Fahrer, lernt 40 Generationen lang nur der Boxenfunk: Alle Autos fahren gleich, also entscheidet allein die Strategie.</p></div>
@@ -316,6 +365,47 @@ th { font-weight: 600; color: var(--ink-2); }
         <div><h3>Was ein Auto sieht</h3><p>Neun Abstände zur Wand, sein Tempo, wie stark es seitlich rutscht und seinen Lenkwinkel. Keine Karte, keine Position, keine Kurve voraus.</p></div>
         <div><h3>Wie gelernt wird</h3><p>Jede Generation fährt drei frisch erzeugte Strecken. Wer in 45 Sekunden am weitesten kommt, gibt seine Gewichte weiter. Wandkontakt beendet die Fahrt.</p></div>
         <div><h3>Woran man Übertragung erkennt</h3><p>Alle fünf Generationen fährt das beste Auto 20 Teststrecken, die im Training nie vorkommen, von leicht bis schwer. Die orange Linie zeigt, was vom Gelernten dort ankommt.</p></div>
+      </section>
+    </div>
+  </main>
+
+  <main id="view-rennen" hidden>
+    <div style="display:flex;flex-direction:column;gap:18px">
+      <div class="race-grid">
+        <section class="panel" aria-label="Rennstrecke">
+          <div class="track-wrap"><canvas id="cv-race" role="img" aria-label="Draufsicht auf die Rennstrecke mit je einem Auto pro Team"></canvas></div>
+          <div class="statusline" id="race-msg" aria-live="polite"></div>
+          <div class="race-setup">
+            <button class="primary" id="btn-race" type="button" disabled>Rennen starten</button>
+            <div class="seg" role="group" aria-label="Tempo des Rennens">
+              <button id="race-speed-1" type="button" aria-pressed="false">1×</button>
+              <button id="race-speed-4" type="button" aria-pressed="false">4×</button>
+              <button id="race-speed-16" type="button" aria-pressed="true">16×</button>
+              <button id="race-speed-max" type="button" aria-pressed="false">max</button>
+            </div>
+          </div>
+          <div class="race-setup">
+            <div class="seg" role="group" aria-label="Strecke">
+              <button id="race-track-new" type="button" aria-pressed="true">Neue Zufallsstrecke</button>
+              <button id="race-track-drawn" type="button" aria-pressed="false" disabled>Meine gezeichnete Strecke</button>
+            </div>
+            <div class="field">
+              <label for="race-seconds">Renndauer <output id="race-seconds-value" for="race-seconds"></output></label>
+              <input id="race-seconds" type="range" min="240" max="900" step="20" value="480">
+              <span class="muted" id="race-seconds-hint" style="font-size:13px;min-height:19px"></span>
+            </div>
+          </div>
+        </section>
+        <section class="panel panel-pad" aria-label="Rangliste">
+          <h2>Rangliste</h2>
+          <div class="scroll-x"><table class="data" id="standings"></table></div>
+          <p class="muted" style="font-size:13px">Geisterrennen: Die Autos fahren gleichzeitig auf derselben Strecke und durcheinander hindurch. Vor dem Start fährt jedes Team ein Qualifying: Seine besten Autos fahren zwei andere unbekannte Strecken, das zuverlässigste geht ins Rennen.</p>
+        </section>
+      </div>
+      <section class="panel panel-pad" aria-label="Strategie">
+        <h2>Strategie: Stints und Boxenstopps</h2>
+        <svg id="strategy" role="img" aria-label="Je Team ein Balken über die Rennzeit, unterteilt in Stints"></svg>
+        <p class="muted" style="font-size:13px">Jeder Balken ist ein Stint, jede Lücke ein Boxenstopp. Ein Kreuz markiert einen Ausfall.</p>
       </section>
     </div>
   </main>

@@ -187,6 +187,8 @@ Stufe 1: 12 Eingaben → 16 → 16 → 2. Feedforward, `tanh`, kein Gedächtnis.
 - **Genom:** alle Gewichte eines Autos als ein flacher Zahlenvektor (ab Stufe 2:
   Fahrer-Netz und Strategie-Netz zusammen).
 - **Population:** etwa 60 pro Team. Start mit Zufallsgewichten.
+  (Stand nach Stufe 3: In der Liga sind es 40 pro Team, damit eine Generation mit
+  vier Teams im Zeitbudget bleibt.)
 - **Bewertung:** Jedes Genom fährt pro Generation auf **3 frisch generierten
   Strecken**; alle Genome derselben Generation bekommen dieselben Strecken. Fitness
   ist der **Mittelwert der gefahrenen Distanz in fester Zeit**. Das belohnt Tempo

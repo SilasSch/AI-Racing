@@ -475,6 +475,177 @@ async function waitGen(page, min, ms) {
       });
     });
 
+    // ---------- Teams und Rennen ----------
+    const ctx3 = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    const p3 = await ctx3.newPage();
+    const errors3 = [];
+    p3.on('console', (m) => { if (m.type() === 'error') errors3.push(m.text()); });
+    p3.on('pageerror', (e) => errors3.push(String(e)));
+    const noErrors3 = () => { if (errors3.length) { const e = errors3.splice(0).join(' | '); throw new Error(e); } };
+    const rowCount = (sel) => p3.locator(sel).count();
+
+    await check('Rennen ohne Liga: Knopf aus, Hinweis erklärt den Weg', async () => {
+      await p3.goto(URL);
+      await p3.waitForSelector('#stat-gen');
+      await p3.click('#tab-rennen');
+      await p3.waitForSelector('#view-rennen', { state: 'visible' });
+      if (!(await p3.isDisabled('#btn-race'))) throw new Error('Rennen ohne Liga startbar');
+      const msg = await p3.textContent('#race-msg');
+      if (!/Teams/.test(msg)) throw new Error(`Hinweis: ${msg}`);
+      if (!(await p3.isDisabled('#race-track-drawn'))) throw new Error('gezeichnete Strecke ohne Zeichnung wählbar');
+      await p3.click('#tab-training');
+      noErrors3();
+    });
+
+    await check('Teams von null: Liga läuft, vier Teams in der Tabelle', async () => {
+      await p3.click('#mode-teams');
+      await p3.waitForSelector('#start-choice', { state: 'visible' });
+      if (!(await p3.isDisabled('#btn-from-drivers'))) throw new Error('Fahrer-Knopf aktiv ohne trainierten Fahrer');
+      await p3.click('#btn-from-zero');
+      await p3.waitForSelector('#team-picker', { state: 'visible' });
+      if ((await rowCount('#team-picker button')) !== 4) throw new Error('nicht vier Teams zur Auswahl');
+      await p3.click('#speed-max');
+      await p3.click('#btn-start');
+      await waitGen(p3, 1, 300000);
+      await p3.click('#btn-start'); // pause
+      if ((await rowCount('#league-table tbody tr')) !== 4) throw new Error('Liga-Tabelle hat nicht vier Zeilen');
+      const table = await p3.textContent('#league-table');
+      for (const name of ['Prototyp', 'GT', 'Leichtbau', 'Zwilling']) if (!table.includes(name)) throw new Error(`${name} fehlt in der Tabelle`);
+      noErrors3();
+    });
+
+    await check('Team wählen zeigt dessen Auto und Netz', async () => {
+      const before = await p3.textContent('#status');
+      await p3.click('#team-zwilling');
+      if ((await p3.getAttribute('#team-zwilling', 'aria-pressed')) !== 'true') throw new Error('Auswahl nicht markiert');
+      // the status line is redrawn with the next frame
+      await p3.waitForFunction(() => /Zwilling/.test(document.querySelector('#status').textContent), null, { timeout: 5000 });
+      const after = await p3.textContent('#status');
+      if (before === after) throw new Error(`Status unverändert: ${after}`);
+      if ((await gen(p3)) < 1) throw new Error('Generation nach Teamwechsel verloren');
+      await p3.click('#team-prototyp');
+      noErrors3();
+    });
+
+    await check('Teams: Startwert und Mutation gelten für die ganze Liga', async () => {
+      await p3.click('#team-prototyp');
+      const seed = await p3.inputValue('#seed');
+      await setRange(p3, '#mut-rate', 0.3);
+      await p3.click('#team-gt');
+      if ((await p3.inputValue('#seed')) !== seed) throw new Error('Startwert wechselt mit dem Team');
+      const rate = await p3.textContent('#mut-rate-value');
+      if (!rate.includes('30')) throw new Error(`Mutation gilt nur für ein Team: ${rate}`);
+      await setRange(p3, '#mut-rate', 0.1);
+      await p3.click('#team-prototyp');
+      noErrors3();
+    });
+
+    await check('Rennen auf neuer Strecke: Rangliste mit vier Plätzen, vier Strategie-Balken, Ergebnis', async () => {
+      await p3.click('#tab-rennen');
+      await p3.waitForSelector('#view-rennen', { state: 'visible' });
+      if (await p3.isDisabled('#btn-race')) throw new Error('Rennen trotz Liga nicht startbar');
+      if (!/Qualifying/.test(await p3.textContent('#view-rennen'))) throw new Error('Qualifying wird nicht erklärt');
+      await p3.click('#race-speed-max');
+      await p3.click('#btn-race');
+      await p3.waitForFunction(() => /Rennen beendet/.test(document.querySelector('#race-msg').textContent), null, { timeout: 180000 });
+      const places = await p3.locator('#standings tbody tr td:first-child').allTextContents();
+      if (places.map((t) => t.trim()).join() !== '1,2,3,4') throw new Error(`Plätze: ${places}`);
+      if ((await rowCount('#strategy .team-row')) !== 4) throw new Error('nicht vier Strategie-Balken');
+      if ((await rowCount('#strategy rect.stint')) < 4) throw new Error('keine Stints im Diagramm');
+      // The table and the chart must say what the simulation says. Compare them with the cars themselves.
+      const raw = await p3.evaluate(() => window.__rennlaborRace());
+      const rows = await p3.$$eval('#standings tbody tr', (trs) => trs.map((tr) => [...tr.children].map((td) => td.textContent.trim())));
+      const order = [...raw].sort((a, b) => (a.retired - b.retired) || (b.progress - a.progress)).map((c) => c.name);
+      if (rows.map((r) => r[1].replace(/^[A-Z]/, '')).join() !== order.join()) throw new Error(`Reihenfolge ${rows.map((r) => r[1])} gegen Simulation ${order}`);
+      for (const row of rows) {
+        const car = raw.find((c) => row[1].endsWith(c.name));
+        if (Number(row[2]) !== car.laps) throw new Error(`${car.name}: Runden ${row[2]} gegen ${car.laps}`);
+        if (Number(row[4]) !== car.stints) throw new Error(`${car.name}: Stint ${row[4]} gegen ${car.stints}`);
+        if (Number(row[8]) !== car.stops) throw new Error(`${car.name}: Stopps ${row[8]} gegen ${car.stops}`);
+        if (/Ausfall/.test(row[9]) !== car.retired) throw new Error(`${car.name}: Status ${row[9]} gegen Ausfall=${car.retired}`);
+        const rects = await rowCount(`#strategy .team-row[data-team="${car.id}"] rect.stint`);
+        if (rects !== car.stints) throw new Error(`${car.name}: ${rects} Balken gegen ${car.stints} Stints`);
+      }
+      noErrors3();
+    });
+
+    await check('Renndauer außerhalb des Trainings zeigt den Hinweis', async () => {
+      await setRange(p3, '#race-seconds', 700);
+      const hint = await p3.textContent('#race-seconds-hint');
+      if (!/länger als im Training/.test(hint)) throw new Error(`Hinweis: ${hint}`);
+      await setRange(p3, '#race-seconds', 480);
+      if ((await p3.textContent('#race-seconds-hint')).trim() !== '') throw new Error('Hinweis bleibt stehen');
+      noErrors3();
+    });
+
+    await check('Tabwechsel während eines Rennens bricht es sauber ab', async () => {
+      await p3.click('#race-speed-1');
+      await p3.click('#btn-race');
+      await p3.waitForTimeout(500);
+      await p3.click('#tab-training');
+      await p3.waitForTimeout(300);
+      await p3.click('#tab-rennen');
+      await p3.waitForSelector('#view-rennen', { state: 'visible' });
+      const label = (await p3.textContent('#btn-race')).trim();
+      if (!/Rennen starten/.test(label)) throw new Error(`Knopf zeigt: ${label}`);
+      noErrors3();
+    });
+
+    await check('Rennen auf gezeichneter Strecke', async () => {
+      await p3.click('#tab-zeichnen');
+      await p3.waitForSelector('#cv-draw', { state: 'visible' });
+      const box = await p3.locator('#cv-draw').boundingBox();
+      const pts = Array.from({ length: 73 }, (_, i) => [box.x + box.width * (0.5 + 0.2 * Math.cos((i / 72) * 2 * Math.PI)), box.y + box.height * (0.5 + 0.32 * Math.sin((i / 72) * 2 * Math.PI))]);
+      await p3.mouse.move(...pts[0]); await p3.mouse.down(); for (const q of pts) await p3.mouse.move(...q); await p3.mouse.up();
+      await p3.click('#tab-rennen');
+      await p3.waitForSelector('#view-rennen', { state: 'visible' });
+      await p3.waitForFunction(() => !document.querySelector('#race-track-drawn').disabled, null, { timeout: 5000 }).catch(() => { throw new Error('gezeichnete Strecke nicht wählbar'); });
+      await p3.click('#race-track-drawn');
+      await p3.click('#race-speed-max');
+      await p3.click('#btn-race');
+      await p3.waitForFunction(() => /Rennen beendet/.test(document.querySelector('#race-msg').textContent), null, { timeout: 180000 });
+      if (!/gezeichnet/i.test(await p3.textContent('#race-msg'))) throw new Error('Ergebnis nennt die gezeichnete Strecke nicht');
+      noErrors3();
+    });
+
+    await check('Teams und Rennen bei 400 px: kein horizontales Scrollen', async () => {
+      await p3.setViewportSize({ width: 400, height: 800 });
+      await p3.waitForTimeout(300);
+      let over = await p3.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      if (over > 0) throw new Error(`Rennen: ${over} px zu breit`);
+      await p3.click('#tab-training');
+      await p3.waitForTimeout(300);
+      over = await p3.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      if (over > 0) throw new Error(`Teams: ${over} px zu breit`);
+      await p3.setViewportSize({ width: 1280, height: 900 });
+      noErrors3();
+    });
+
+    await check('Neuladen: Liga und Modus bleiben', async () => {
+      await p3.reload();
+      await p3.waitForSelector('#stat-gen');
+      if (!(await p3.isVisible('#team-picker'))) throw new Error('Modus Teams nicht gemerkt');
+      if ((await gen(p3)) < 1) throw new Error('Liga-Stand weg');
+      noErrors3();
+    });
+    await ctx3.close();
+
+    await check('kaputter Liga-Stand: Auswahl erscheint, andere Modi bedienbar', async () => {
+      await withStorage({ 'rennlabor:teams': '{kaputt', 'rennlabor:modus': JSON.stringify('teams') }, async (pg) => {
+        await pg.waitForSelector('#start-choice', { state: 'visible' });
+        await pg.click('#mode-fahren');
+        if (await pg.isDisabled('#btn-start')) throw new Error('Fahren nicht bedienbar');
+        await pg.click('#tab-rennen');
+        if (!(await pg.isDisabled('#btn-race'))) throw new Error('Rennen ohne Liga startbar');
+      });
+    });
+
+    await check('Liga-Stand mit fehlendem Team wird verworfen', async () => {
+      await withStorage({ 'rennlabor:teams': JSON.stringify({ version: 1, seed: 1, gen: 3, difficulty: 0, teams: [] }), 'rennlabor:modus': JSON.stringify('teams') }, async (pg) => {
+        await pg.waitForSelector('#start-choice', { state: 'visible' });
+      });
+    });
+
     await check('400 px breit: kein horizontales Scrollen', async () => {
       await page.setViewportSize({ width: 400, height: 800 });
       await page.waitForTimeout(300);
