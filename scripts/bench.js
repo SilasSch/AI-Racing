@@ -1,5 +1,6 @@
 // Measures simulation speed: car-steps per second and time per generation.
 import { createTrainer, runGeneration } from '../src/core/trainer.js';
+import { createLeague, runLeagueGeneration } from '../src/core/league.js';
 import { generateTrack } from '../src/core/generator.js';
 import { createWorld, stepWorld } from '../src/core/world.js';
 import { RULES_FAHREN, RULES_AUSDAUER } from '../src/core/rules.js';
@@ -32,3 +33,9 @@ const endurance = createTrainer({ seed: 1, rules: RULES_AUSDAUER, drivers: { gen
 const e0 = performance.now();
 for (let i = 0; i < 10; i++) runGeneration(endurance);
 console.log(`ms/Generation Ausdauer: ${Math.round((performance.now() - e0) / 10)} (10 Generationen ab trainierten Fahrern)`);
+
+// 4) A league of four teams from the same driver.
+const league = createLeague({ seed: 1, driver: { genome: trainer.champion, sizes: trainer.sizes, difficulty: trainer.difficulty } });
+const l0 = performance.now();
+for (let i = 0; i < 3; i++) runLeagueGeneration(league);
+console.log(`s/Generation Liga (4 Teams): ${((performance.now() - l0) / 3000).toFixed(1)}`);

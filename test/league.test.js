@@ -182,3 +182,9 @@ test('ein Team, dessen Autos alle sofort ausfallen, hält die Liga nicht auf', (
   assert.ok(done);
   assert.equal(league.gen, 1);
 });
+
+test('je Team 40 Autos, damit eine Liga-Generation im Zeitbudget bleibt', () => {
+  const league = createLeague({ seed: 1 });
+  for (const { trainer } of league.teams) { assert.equal(trainer.genomes.length, 40); assert.equal(trainer.evo.popSize, 40); }
+  assert.equal(createLeague({ seed: 1, evo: { popSize: 6 } }).teams[0].trainer.genomes.length, 6);
+});

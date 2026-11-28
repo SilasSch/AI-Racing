@@ -5,6 +5,9 @@ import { createTrainer, advance, beginGeneration, serialize, restoreTrainer, CLE
 import { TEAMS, teamRules } from './teams.js';
 
 const VERSION = 1;
+// Four populations share one thread. 40 cars per team keep a league generation at about
+// 15 s, so 80 generations fit the half hour the design allows (60 cars took 22 s).
+export const LEAGUE_POP_SIZE = 40;
 
 /**
  * @param {{seed?:unknown, evo?:object, freezeDriverGens?:number,
@@ -26,7 +29,7 @@ export function createLeague(opts = {}) {
       rules: teamRules(team),
       spec: team.spec,
       hidden: team.hidden,
-      evo: opts.evo,
+      evo: { popSize: LEAGUE_POP_SIZE, ...(opts.evo ?? {}) },
       drivers: driver ? { genomes: [driver.genome], sizes: driver.sizes, difficulty: driver.difficulty } : undefined,
       freezeDriverGens: driver ? opts.freezeDriverGens : 0,
     });
