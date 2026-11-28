@@ -125,3 +125,15 @@ test('createTrainer mit drivers und größerem hidden startet aus dem verbreiter
   assert.deepEqual(bytes(t.genomes[0].subarray(0, expected.length)), bytes(expected));
   assert.equal(make({ hidden: [8, 8], drivers: { genomes: [driver], sizes: [12, 16, 16, 2], difficulty: 0.3 } }), null);
 });
+
+test('testOffset verschiebt, in welcher Generation getestet wird', () => {
+  const t = make({ testOffset: 3 });
+  assert.equal(t.testOffset, 3);
+  for (let i = 0; i < 7; i++) runGeneration(t);
+  assert.deepEqual(t.tests.map((x) => x.gen), [2, 7]);
+  const r = restoreTrainer(JSON.parse(JSON.stringify(serialize(t))));
+  assert.equal(r.testOffset, 3);
+  const old = JSON.parse(JSON.stringify(serialize(t))); delete old.testOffset;
+  assert.equal(restoreTrainer(old).testOffset, 0);
+  assert.equal(make().testOffset, 0);
+});

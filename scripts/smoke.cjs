@@ -527,6 +527,19 @@ async function waitGen(page, min, ms) {
       noErrors3();
     });
 
+    await check('Teams: Startwert und Mutation gelten für die ganze Liga', async () => {
+      await p3.click('#team-prototyp');
+      const seed = await p3.inputValue('#seed');
+      await setRange(p3, '#mut-rate', 0.3);
+      await p3.click('#team-gt');
+      if ((await p3.inputValue('#seed')) !== seed) throw new Error('Startwert wechselt mit dem Team');
+      const rate = await p3.textContent('#mut-rate-value');
+      if (!rate.includes('30')) throw new Error(`Mutation gilt nur für ein Team: ${rate}`);
+      await setRange(p3, '#mut-rate', 0.1);
+      await p3.click('#team-prototyp');
+      noErrors3();
+    });
+
     await check('Rennen auf neuer Strecke: Rangliste mit vier Plätzen, vier Strategie-Balken, Ergebnis', async () => {
       await p3.click('#tab-rennen');
       await p3.waitForSelector('#view-rennen', { state: 'visible' });
@@ -539,6 +552,20 @@ async function waitGen(page, min, ms) {
       if (places.map((t) => t.trim()).join() !== '1,2,3,4') throw new Error(`Plätze: ${places}`);
       if ((await rowCount('#strategy .team-row')) !== 4) throw new Error('nicht vier Strategie-Balken');
       if ((await rowCount('#strategy rect.stint')) < 4) throw new Error('keine Stints im Diagramm');
+      // The table and the chart must say what the simulation says. Compare them with the cars themselves.
+      const raw = await p3.evaluate(() => window.__rennlaborRace());
+      const rows = await p3.$$eval('#standings tbody tr', (trs) => trs.map((tr) => [...tr.children].map((td) => td.textContent.trim())));
+      const order = [...raw].sort((a, b) => (a.retired - b.retired) || (b.progress - a.progress)).map((c) => c.name);
+      if (rows.map((r) => r[1].replace(/^[A-Z]/, '')).join() !== order.join()) throw new Error(`Reihenfolge ${rows.map((r) => r[1])} gegen Simulation ${order}`);
+      for (const row of rows) {
+        const car = raw.find((c) => row[1].endsWith(c.name));
+        if (Number(row[2]) !== car.laps) throw new Error(`${car.name}: Runden ${row[2]} gegen ${car.laps}`);
+        if (Number(row[4]) !== car.stints) throw new Error(`${car.name}: Stint ${row[4]} gegen ${car.stints}`);
+        if (Number(row[8]) !== car.stops) throw new Error(`${car.name}: Stopps ${row[8]} gegen ${car.stops}`);
+        if (/Ausfall/.test(row[9]) !== car.retired) throw new Error(`${car.name}: Status ${row[9]} gegen Ausfall=${car.retired}`);
+        const rects = await rowCount(`#strategy .team-row[data-team="${car.id}"] rect.stint`);
+        if (rects !== car.stints) throw new Error(`${car.name}: ${rects} Balken gegen ${car.stints} Stints`);
+      }
       noErrors3();
     });
 

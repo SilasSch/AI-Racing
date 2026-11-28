@@ -198,6 +198,9 @@ export function createTrainer(opts = {}) {
     // the difficulty to whoever coordinates several trainers.
     lockstep: Boolean(opts.lockstep),
     waiting: false,
+    // Shifts the generations in which the champion is tested, so several trainers that run
+    // side by side do not all test in the same generation.
+    testOffset: Number.isInteger(opts.testOffset) && opts.testOffset > 0 ? opts.testOffset : 0,
     gen: 0, // generations completed
     difficulty: drivers ? drivers.difficulty : 0,
     // Generations in which the driver net stays as it is and only the strategy net evolves.
@@ -269,7 +272,7 @@ function finishGeneration(trainer) {
   if (!trainer.lockstep && stats.eliteClean !== null && stats.eliteClean >= CLEAN_NEEDED) {
     trainer.difficulty = Math.min(1, Math.round((trainer.difficulty + DIFFICULTY_STEP) * 10) / 10);
   }
-  if (trainer.gen % TEST_EVERY === 0) {
+  if ((trainer.gen + trainer.testOffset) % TEST_EVERY === 0) {
     const result = runTest(trainer.champion, trainer);
     trainer.tests.push({ gen: trainer.gen, passed: result.passed, meanSpeed: result.meanSpeed });
     // Champions come and go with their luck on three tracks. Keep the one that proved
@@ -386,6 +389,7 @@ export function serialize(trainer) {
     trackSeed: trainer.trackSeed,
     lockstep: trainer.lockstep,
     waiting: trainer.waiting,
+    testOffset: trainer.testOffset,
     sizes: [...trainer.sizes],
     evo: { ...trainer.evo },
     rngState: trainer.rng.state,
@@ -415,6 +419,8 @@ export function restoreTrainer(data, overrides) {
     if (!rules) return null;
     const trackSeed = data.trackSeed ?? data.seed; // states saved before this field existed
     if (!isCount(trackSeed)) return null;
+    const testOffset = data.testOffset ?? 0;
+    if (!isCount(testOffset)) return null;
     const { sizes, evo, spec } = data;
     if (!Array.isArray(sizes) || sizes.length < 2 || !sizes.every((s) => Number.isInteger(s) && s > 0)) return null;
     if (sizes[0] !== rules.channels.length || sizes[sizes.length - 1] !== 2) return null;
@@ -453,6 +459,7 @@ export function restoreTrainer(data, overrides) {
       trackSeed,
       lockstep: data.lockstep === true,
       waiting: data.lockstep === true && data.waiting === true,
+      testOffset,
       gen: data.gen,
       difficulty: data.difficulty,
       freezeGens: rules.strategy ? freezeGens : 0,

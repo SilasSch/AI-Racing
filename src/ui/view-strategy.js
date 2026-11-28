@@ -2,7 +2,11 @@
 // each gap a pit stop, a cross marks a retirement.
 
 const ROW = 30, BAR = 16, LEFT = 104, RIGHT = 14, TOP = 6, AXIS = 22;
-const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(Math.round(seconds % 60)).padStart(2, '0')}`;
+/** m:ss, rounded to whole seconds first so it never shows 60 seconds. */
+export const clock = (seconds) => {
+  const total = Math.round(seconds);
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
+};
 
 /**
  * @param {SVGElement} svg

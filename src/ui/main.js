@@ -47,7 +47,8 @@ const randomSeed = () => Math.floor(Math.random() * 4294967296) >>> 0;
 /** A saved state only counts for the mode it was saved in. */
 function loadTrainer(name) {
   const restored = restoreTrainer(loadState(MODES[name].key));
-  return restored && restored.rules.id === name ? restored : null;
+  // A lockstep trainer belongs to a league and would wait forever on its own.
+  return restored && restored.rules.id === name && !restored.lockstep ? restored : null;
 }
 
 const trainers = {
@@ -136,7 +137,9 @@ function updateStats() {
 }
 
 function syncInputs() {
-  if (!seedTyped) $('seed').value = trainer ? String(trainer.seed) : '';
+  // In team mode the seed is the league's: each team's own seed is derived from it.
+  const shownSeed = mode === 'teams' ? league?.seed : trainer?.seed;
+  if (!seedTyped) $('seed').value = shownSeed === undefined ? '' : String(shownSeed);
   const evo = trainer?.evo ?? { rate: 0.1, sigma: 0.15 };
   $('mut-rate').value = String(evo.rate);
   $('mut-sigma').value = String(evo.sigma);
@@ -477,8 +480,10 @@ $('btn-from-drivers').addEventListener('click', () => (mode === 'teams' ? startL
 $('btn-from-zero').addEventListener('click', () => (mode === 'teams' ? startLeague(false) : startEndurance(false)));
 $('btn-reset').addEventListener('click', reset);
 $('seed').addEventListener('input', () => { seedTyped = true; $('seed-hint').hidden = true; });
-$('mut-rate').addEventListener('input', (e) => { if (trainer) trainer.evo.rate = Number(e.target.value); syncInputs(); });
-$('mut-sigma').addEventListener('input', (e) => { if (trainer) trainer.evo.sigma = Number(e.target.value); syncInputs(); });
+/** The trainers a slider applies to: in team mode all four, so the teams keep differing only by car and net. */
+const tunedTrainers = () => (mode === 'teams' ? (league ? league.teams.map((t) => t.trainer) : []) : trainer ? [trainer] : []);
+$('mut-rate').addEventListener('input', (e) => { for (const t of tunedTrainers()) t.evo.rate = Number(e.target.value); syncInputs(); });
+$('mut-sigma').addEventListener('input', (e) => { for (const t of tunedTrainers()) t.evo.sigma = Number(e.target.value); syncInputs(); });
 
 window.addEventListener('hashchange', showView);
 window.addEventListener('resize', () => { trackView.refresh(); chart.resize(); dirty = true; });

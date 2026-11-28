@@ -92,41 +92,90 @@ export function stintBars(race) {
  */
 export function raceCandidates(trainer) {
   const list = trainer.gen > 0 ? trainer.genomes.slice(0, trainer.evo.elites) : [];
+  const same = (a, b) => a === b || (a.length === b.length && a.every((v, i) => v === b[i]));
   for (const extra of [trainer.proven?.genome, trainer.champion]) {
-    if (extra && !list.includes(extra)) list.push(extra);
+    // The champion is a copy of the first elite; do not let the same car qualify twice.
+    if (extra && !list.some((g) => same(g, extra))) list.push(extra);
   }
   return list;
 }
 
 /**
- * Qualifying: every candidate drives every track for the race time. The car with the fewest
- * retirements wins, then the one with the most distance, then the earlier candidate.
- * One generation's champion is often a lucky car; this picks the one that holds up.
- * @param {Float32Array[]} candidates
- * @param {{sizes:number[], rules:object, spec:object}} base
+ * Qualifying: every candidate of every team drives every track for the race time. A team's
+ * car with the fewest retirements wins, then the one with the most distance, then the earlier
+ * candidate. One generation's champion is often a lucky car; this picks the one that holds up.
+ * It only chooses among cars evolution produced and changes none of them.
+ *
+ * This is the stepwise form: it takes seconds of computing, so a page can spread it over
+ * frames, show `progress` and drop it at any time.
+ * @param {{candidates:Float32Array[], sizes:number[], rules:object, spec:object}[]} teams
  * @param {object[]} tracks tracks that are neither training tracks nor the race track
  * @param {number} seconds
  * @param {(world:object) => void} [prepare] called on each fresh world (tests use it)
+ */
+export function startQualifying(teams, tracks, seconds, prepare) {
+  const jobs = [];
+  teams.forEach((team, t) => team.candidates.forEach((genome, c) => tracks.forEach((track) => jobs.push({ t, c, genome, track }))));
+  const q = {
+    teams, seconds, prepare, jobs, next: 0, world: null,
+    results: teams.map((team) => team.candidates.map(() => ({ retired: 0, distance: 0 }))),
+    picks: null, // per team { genome, index, results }, or null for a team without candidates
+    done: false,
+    progress: 0,
+  };
+  if (!jobs.length) finishQualifying(q);
+  return q;
+}
+
+function finishQualifying(q) {
+  q.picks = q.results.map((results, t) => {
+    if (!results.length) return null;
+    let best = 0;
+    for (let i = 1; i < results.length; i++) {
+      const a = results[i], b = results[best];
+      if (a.retired < b.retired || (a.retired === b.retired && a.distance > b.distance)) best = i;
+    }
+    return { genome: q.teams[t].candidates[best], index: best, results };
+  });
+  q.done = true;
+  q.progress = 1;
+}
+
+/**
+ * Advances a qualifying by at most `maxSteps` simulation steps.
+ * @returns {boolean} true once every run is done and `picks` is filled
+ */
+export function advanceQualifying(q, maxSteps) {
+  let left = maxSteps;
+  while (!q.done && left > 0) {
+    const job = q.jobs[q.next];
+    if (!q.world) {
+      const team = q.teams[job.t];
+      q.world = createWorld(job.track, team.rules, team.spec, team.sizes, [job.genome], { seconds: q.seconds });
+      if (q.prepare) q.prepare(q.world);
+    }
+    while (!q.world.done && left > 0) { stepWorld(q.world); left--; }
+    if (q.world.done) {
+      const car = q.world.cars[0];
+      const result = q.results[job.t][job.c];
+      if (car.endReason !== 'zeit') result.retired++;
+      if (car.progress > 0) result.distance += car.progress;
+      q.world = null;
+      q.next++;
+      if (q.next >= q.jobs.length) { finishQualifying(q); break; }
+    }
+    q.progress = Math.min(0.999, (q.next + (q.world ? q.world.steps / q.world.maxSteps : 0)) / q.jobs.length);
+  }
+  return q.done;
+}
+
+/**
+ * Qualifying of one team in one go.
  * @returns {{genome:Float32Array, index:number, results:{retired:number, distance:number}[]}|null}
  */
 export function qualify(candidates, base, tracks, seconds, prepare) {
   if (!candidates.length) return null;
-  const results = candidates.map((genome) => {
-    let retired = 0, distance = 0;
-    for (const track of tracks) {
-      const world = createWorld(track, base.rules, base.spec, base.sizes, [genome], { seconds });
-      if (prepare) prepare(world);
-      while (!world.done) stepWorld(world);
-      const car = world.cars[0];
-      if (car.endReason !== 'zeit') retired++;
-      if (car.progress > 0) distance += car.progress;
-    }
-    return { retired, distance };
-  });
-  let best = 0;
-  for (let i = 1; i < results.length; i++) {
-    const a = results[i], b = results[best];
-    if (a.retired < b.retired || (a.retired === b.retired && a.distance > b.distance)) best = i;
-  }
-  return { genome: candidates[best], index: best, results };
+  const q = startQualifying([{ candidates, ...base }], tracks, seconds, prepare);
+  while (!advanceQualifying(q, 1 << 20)) { /* keep going */ }
+  return q.picks[0];
 }

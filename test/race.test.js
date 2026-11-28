@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createRace, stepRace, runRace, standings, stintBars, qualify, raceCandidates } from '../src/core/race.js';
+import { createRace, stepRace, runRace, standings, stintBars, qualify, raceCandidates, startQualifying, advanceQualifying } from '../src/core/race.js';
 import { DT, RULES_AUSDAUER } from '../src/core/rules.js';
 import { ENDURANCE } from '../src/core/endurance.js';
 import { STRATEGY_SIZES } from '../src/core/strategy.js';
@@ -190,10 +190,44 @@ test('Qualifying: unter gleich zuverlässigen entscheidet die Distanz, bei Gleic
 });
 
 test('raceCandidates: die unveränderten Besten der letzten Generation, dazu proven und champion, ohne Doppelte', () => {
-  const a = new Float32Array(3), b = new Float32Array(3), c = new Float32Array(3), d = new Float32Array(3);
+  const [a, b, c, d] = [1, 2, 3, 4].map((v) => new Float32Array(3).fill(v)); // four different cars
   const trainer = { genomes: [a, b, c, d], evo: { elites: 2 }, proven: { genome: d }, champion: a, gen: 3 };
   assert.deepEqual(raceCandidates(trainer), [a, b, d]);
   assert.deepEqual(raceCandidates({ ...trainer, proven: null, champion: null }), [a, b]);
   // before the first generation there are no elites yet
   assert.deepEqual(raceCandidates({ ...trainer, gen: 0, proven: null, champion: null }), []);
+});
+
+test('raceCandidates entfernt auch inhaltsgleiche Kopien', () => {
+  const a = Float32Array.from([1, 2, 3]), b = Float32Array.from([4, 5, 6]);
+  const trainer = { genomes: [a, b], evo: { elites: 2 }, proven: { genome: Float32Array.from(b) }, champion: Float32Array.from(a), gen: 2 };
+  assert.deepEqual(raceCandidates(trainer), [a, b]);
+});
+
+test('Qualifying in Scheiben liefert dasselbe wie am Stück und meldet den Fortschritt', () => {
+  const base = { sizes: [15, 4, 2], rules: rulesWith(THIRSTY), spec: CAR };
+  const teams = [
+    { candidates: [entry('dry', NEVER).genome, entry('safe', ALWAYS).genome], ...base },
+    { candidates: [entry('safe', ALWAYS).genome], ...base },
+  ];
+  const prep = (world) => { world.cars[0].state.vx = 9; };
+  const q = startQualifying(teams, [track], 320, prep);
+  assert.equal(q.done, false);
+  assert.equal(q.progress, 0);
+  let calls = 0, last = 0;
+  while (!advanceQualifying(q, 500)) { calls++; assert.ok(q.progress >= last && q.progress < 1); last = q.progress; }
+  assert.ok(calls > 3, `nur ${calls} Scheiben`);
+  assert.equal(q.done, true);
+  assert.equal(q.progress, 1);
+  assert.deepEqual(q.picks.map((p) => p.index), [1, 0]);
+  const whole = qualify(teams[0].candidates, base, [track], 320, prep);
+  assert.equal(q.picks[0].genome, whole.genome);
+  assert.deepEqual(q.picks[0].results, whole.results);
+});
+
+test('Qualifying ohne Kandidaten bei einem Team: dessen Wahl ist null', () => {
+  const base = { sizes: [15, 4, 2], rules: rulesWith(THIRSTY), spec: CAR };
+  const q = startQualifying([{ candidates: [], ...base }], [track], 100);
+  while (!advanceQualifying(q, 1000)) { /* run */ }
+  assert.deepEqual(q.picks, [null]);
 });

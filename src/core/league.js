@@ -32,6 +32,7 @@ export function createLeague(opts = {}) {
       evo: { popSize: LEAGUE_POP_SIZE, ...(opts.evo ?? {}) },
       drivers: driver ? { genomes: [driver.genome], sizes: driver.sizes, difficulty: driver.difficulty } : undefined,
       freezeDriverGens: driver ? opts.freezeDriverGens : 0,
+      testOffset: i, // one team tests per generation instead of all four at once
     });
     if (!trainer) return null;
     teams.push({ team, trainer });
@@ -39,16 +40,21 @@ export function createLeague(opts = {}) {
   return { seed, gen: 0, difficulty: driver ? driver.difficulty : 0, teams };
 }
 
+/**
+ * The difficulty all teams share. It rises one step once at least half of the teams are
+ * ready for it: their previous champion was clean on the majority of this generation's tracks.
+ * @param {number} current
+ * @param {{eliteClean:number|null}[]} stats each team's statistics of the generation just driven
+ */
+export function sharedDifficulty(current, stats) {
+  let ready = 0;
+  for (const s of stats) if (s.eliteClean !== null && s.eliteClean >= CLEAN_NEEDED) ready++;
+  if (ready * 2 < stats.length) return current;
+  return Math.min(1, Math.round((current + DIFFICULTY_STEP) * 10) / 10);
+}
+
 function finishLeagueGeneration(league) {
-  let clean = 0;
-  for (const { trainer } of league.teams) {
-    const stats = trainer.history[trainer.history.length - 1];
-    if (stats.eliteClean !== null && stats.eliteClean >= CLEAN_NEEDED) clean++;
-  }
-  // The difficulty is shared: it rises once at least half of the teams are ready for it.
-  if (clean * 2 >= league.teams.length) {
-    league.difficulty = Math.min(1, Math.round((league.difficulty + DIFFICULTY_STEP) * 10) / 10);
-  }
+  league.difficulty = sharedDifficulty(league.difficulty, league.teams.map(({ trainer }) => trainer.history[trainer.history.length - 1]));
   league.gen++;
   for (const { trainer } of league.teams) beginGeneration(trainer, league.difficulty);
 }
@@ -100,6 +106,12 @@ export function restoreLeague(data) {
       if (!entry || entry.id !== team.id) return null;
       const trainer = restoreTrainer(entry.trainer, { rules: teamRules(team) });
       if (!trainer || !trainer.lockstep || trainer.trackSeed !== data.seed) return null;
+      // The car and the net size come from the code, not from storage: a state saved with
+      // other values (an older tuning, or an edited one) would run a car no team has.
+      const keys = Object.keys(team.spec);
+      if (Object.keys(trainer.spec).length !== keys.length || keys.some((k) => trainer.spec[k] !== team.spec[k])) return null;
+      const hidden = trainer.sizes.slice(1, -1);
+      if (hidden.length !== team.hidden.length || hidden.some((n, k) => n !== team.hidden[k])) return null;
       // A team is either in the league's generation, or has finished it and waits.
       const finished = trainer.gen === data.gen + 1 && trainer.waiting;
       const running = trainer.gen === data.gen && !trainer.waiting;

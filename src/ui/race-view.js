@@ -1,6 +1,6 @@
 // The race tab: a ghost race of the four teams with standings and strategy chart.
 import { generateTrack } from '../core/generator.js';
-import { createRace, stepRace, standings, stintBars, qualify, raceCandidates } from '../core/race.js';
+import { createRace, stepRace, standings, stintBars, startQualifying, advanceQualifying, raceCandidates } from '../core/race.js';
 import { DT, RULES_AUSDAUER } from '../core/rules.js';
 import { TEAMS } from '../core/teams.js';
 import { createTrackView } from './view-track.js';
@@ -44,7 +44,7 @@ export function initRaceView({ getTheme, getLeague }) {
   let lastTable = 0;
   let visible = false;
   let finished = false;
-  let qualifying = false;
+  let qualifying = null; // a qualifying in progress: { q, teams, track, seconds }
 
   /** The cars the teams field, or the reason there is no race yet. */
   function lineup() {
@@ -105,8 +105,8 @@ export function initRaceView({ getTheme, getLeague }) {
 
   function refresh() {
     const drawn = getDrawnTrack();
-    $('race-track-drawn').disabled = !drawn || Boolean(race && !finished);
-    $('race-track-new').disabled = Boolean(race && !finished);
+    $('race-track-drawn').disabled = !drawn || Boolean(race && !finished) || Boolean(qualifying);
+    $('race-track-new').disabled = Boolean(race && !finished) || Boolean(qualifying);
     if (!drawn && source === 'drawn') source = 'new';
     $('race-track-new').setAttribute('aria-pressed', String(source === 'new'));
     $('race-track-drawn').setAttribute('aria-pressed', String(source === 'drawn'));
@@ -115,16 +115,17 @@ export function initRaceView({ getTheme, getLeague }) {
     $('race-seconds-value').textContent = `${clock(seconds)} min`;
     const [min, max] = RULES_AUSDAUER.raceSeconds;
     $('race-seconds-hint').textContent = seconds > max ? 'länger als im Training (dort knapp 7 bis gut 9 Minuten)' : seconds < min ? 'kürzer als im Training (dort knapp 7 bis gut 9 Minuten)' : '';
-    secondsInput.disabled = Boolean(race && !finished);
+    secondsInput.disabled = Boolean(race && !finished) || Boolean(qualifying);
     for (const s of ['1', '4', '16', 'max']) $(`race-speed-${s}`).setAttribute('aria-pressed', String(s === speed));
     const ready = lineup();
-    const runningNow = Boolean(race && !finished);
+    const runningNow = Boolean(race && !finished) || Boolean(qualifying);
     button.textContent = runningNow ? 'Abbrechen' : 'Rennen starten';
-    button.disabled = (!runningNow && !ready.teams) || qualifying;
+    button.disabled = !runningNow && !ready.teams;
     if (!race && !qualifying) message.textContent = ready.reason ?? `Bereit: vier Autos, ${source === 'drawn' ? 'deine gezeichnete Strecke' : 'eine neue Zufallsstrecke'}, ${clock(seconds)} Minuten.`;
   }
 
   function stop() {
+    qualifying = null;
     race = null;
     finished = false;
     view.setTrack(null);
@@ -151,20 +152,27 @@ export function initRaceView({ getTheme, getLeague }) {
     if (source === 'drawn' && !drawn) { source = 'new'; }
     const track = source === 'drawn' ? drawn : generateTrack(unseenSeed(), ready.difficulty);
     const seconds = Number(secondsInput.value);
-    // Qualifying first: it takes a moment, so say so and let the page paint before computing.
-    qualifying = true;
-    message.textContent = 'Qualifying: Jedes Team lässt seine besten Autos auf zwei anderen unbekannten Strecken fahren.';
+    // Qualifying first. It takes a few seconds of computing, so it runs in slices between
+    // frames, shows its progress and can be dropped at any time.
+    const qualiTracks = [generateTrack(unseenSeed(), ready.difficulty), generateTrack(unseenSeed(), ready.difficulty)];
+    qualifying = { q: startQualifying(ready.teams, qualiTracks, seconds), teams: ready.teams, track, seconds };
     refresh();
-    setTimeout(() => {
-      qualifying = false;
-      if (!visible) { refresh(); return; }
-      const qualiTracks = [generateTrack(unseenSeed(), ready.difficulty), generateTrack(unseenSeed(), ready.difficulty)];
-      const entries = ready.teams.map((t) => ({
-        team: t.team, sizes: t.sizes, rules: t.rules, spec: t.spec,
-        genome: qualify(t.candidates, t, qualiTracks, seconds).genome,
-      }));
-      start(track, entries, seconds);
-    }, 40);
+    requestAnimationFrame(qualifyFrame);
+  }
+
+  function qualifyFrame() {
+    if (!qualifying) return;
+    const { q, teams, track, seconds } = qualifying;
+    const start0 = performance.now();
+    while (!q.done && performance.now() - start0 < SLICE_MS) advanceQualifying(q, 400);
+    if (!q.done) {
+      message.textContent = `Qualifying: Jedes Team lässt seine besten Autos auf zwei anderen unbekannten Strecken fahren. ${Math.round(q.progress * 100)} %`;
+      requestAnimationFrame(qualifyFrame);
+      return;
+    }
+    qualifying = null;
+    const entries = teams.map((t, i) => ({ team: t.team, sizes: t.sizes, rules: t.rules, spec: t.spec, genome: q.picks[i].genome }));
+    start(track, entries, seconds);
   }
 
   function start(track, entries, seconds) {
@@ -202,7 +210,7 @@ export function initRaceView({ getTheme, getLeague }) {
     requestAnimationFrame(frame);
   }
 
-  button.addEventListener('click', () => { if (race && !finished) stop(); else begin(); });
+  button.addEventListener('click', () => { if ((race && !finished) || qualifying) stop(); else begin(); });
   $('race-track-new').addEventListener('click', () => { source = 'new'; if (finished) stop(); else refresh(); });
   $('race-track-drawn').addEventListener('click', () => { if (getDrawnTrack()) source = 'drawn'; if (finished) stop(); else refresh(); });
   secondsInput.addEventListener('input', () => { if (finished) stop(); else { refresh(); if (!race) renderTable(); } });
@@ -210,7 +218,7 @@ export function initRaceView({ getTheme, getLeague }) {
 
   document.addEventListener('rennlabor:view', (event) => {
     const now = event.detail === 'rennen';
-    if (visible && !now && race && !finished) stop(); // leaving the tab ends a running race
+    if (visible && !now && ((race && !finished) || qualifying)) stop(); // leaving the tab ends a running race or qualifying
     visible = now;
     if (!visible) return;
     view.refresh();
@@ -222,8 +230,14 @@ export function initRaceView({ getTheme, getLeague }) {
   document.addEventListener('rennlabor:theme', () => { if (visible) { view.refresh(); paint(); } });
   window.addEventListener('resize', () => { if (visible) { view.refresh(); renderTable(); paint(); } });
 
+  // Read-only view of the race for the browser smoke test: the cars themselves, not the table.
+  window.__rennlaborRace = () => (race ? race.entries.map((e) => ({
+    id: e.team.id, name: e.team.name, progress: e.car.progress, laps: e.car.laps, stops: e.car.stops,
+    stints: e.car.stints.length, retired: !e.car.alive && e.car.endReason !== 'zeit',
+  })) : null);
+
   return {
     /** Ends a running race, e.g. when the league it draws from is reset. */
-    abort() { if (race) stop(); },
+    abort() { if (race || qualifying) stop(); },
   };
 }

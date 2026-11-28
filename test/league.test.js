@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { TEAMS, teamRules } from '../src/core/teams.js';
-import { createLeague, advanceLeague, runLeagueGeneration, serializeLeague, restoreLeague } from '../src/core/league.js';
+import { createLeague, advanceLeague, runLeagueGeneration, serializeLeague, restoreLeague, sharedDifficulty } from '../src/core/league.js';
 import { createTrainer, runGeneration } from '../src/core/trainer.js';
 import { RULES_AUSDAUER } from '../src/core/rules.js';
 import { ENDURANCE } from '../src/core/endurance.js';
@@ -77,7 +77,7 @@ test('Gleichschritt: kein Team beginnt die nächste Generation, bevor alle ferti
   let done = 0, guard = 0;
   while (done < 2 && guard++ < 1e6) {
     const before = league.gen;
-    const finished = advanceLeague(league, 37, guard % 4);
+    const finished = advanceLeague(league, 37);
     for (const { trainer } of league.teams) {
       assert.ok(trainer.gen === league.gen || (trainer.gen === league.gen + 1 && trainer.waiting), `gen ${trainer.gen} gegen Liga ${league.gen}`);
     }
@@ -94,7 +94,7 @@ test('advanceLeague in kleinen Schritten = runLeagueGeneration', () => {
   const a = small(), b = small();
   runLeagueGeneration(a); runLeagueGeneration(a);
   let done = 0, guard = 0;
-  while (done < 2 && guard++ < 1e6) if (advanceLeague(b, 11, 2)) done++;
+  while (done < 2 && guard++ < 1e6) if (advanceLeague(b, 11)) done++;
   assert.deepEqual(snapshot(a), snapshot(b));
   assert.equal(a.difficulty, b.difficulty);
 });
@@ -147,7 +147,7 @@ test('Speichern und Laden ändert nichts, auch mitten in der Generation', () => 
   const a = small(), b = small();
   for (let i = 0; i < 3; i++) runLeagueGeneration(a);
   runLeagueGeneration(b);
-  for (let i = 0; i < 9; i++) advanceLeague(b, 200, i % 4); // some teams ahead, some behind
+  for (let i = 0; i < 9; i++) advanceLeague(b, 200); // some teams ahead, some behind
   const restored = restoreLeague(JSON.parse(JSON.stringify(serializeLeague(b))));
   assert.ok(restored);
   assert.equal(restored.gen, b.gen);
@@ -178,7 +178,7 @@ test('ein Team, dessen Autos alle sofort ausfallen, hält die Liga nicht auf', (
   for (const g of league.teams[1].trainer.genomes) g.fill(0);
   league.teams[1].trainer.world.cars.forEach((car) => car.genome.fill(0));
   let guard = 0, done = false;
-  while (!done && guard++ < 1e6) done = advanceLeague(league, 500, 0);
+  while (!done && guard++ < 1e6) done = advanceLeague(league, 500);
   assert.ok(done);
   assert.equal(league.gen, 1);
 });
@@ -187,4 +187,53 @@ test('je Team 40 Autos, damit eine Liga-Generation im Zeitbudget bleibt', () => 
   const league = createLeague({ seed: 1 });
   for (const { trainer } of league.teams) { assert.equal(trainer.genomes.length, 40); assert.equal(trainer.evo.popSize, 40); }
   assert.equal(createLeague({ seed: 1, evo: { popSize: 6 } }).teams[0].trainer.genomes.length, 6);
+});
+
+test('sharedDifficulty: steigt erst, wenn mindestens die Hälfte der Teams so weit ist', () => {
+  const ready = { eliteClean: 2 }, almost = { eliteClean: 1 }, fresh = { eliteClean: null };
+  assert.equal(sharedDifficulty(0.3, [ready, almost, almost, fresh]), 0.3); // 1 of 4
+  assert.equal(sharedDifficulty(0.3, [ready, ready, almost, fresh]), 0.4); // 2 of 4
+  assert.equal(sharedDifficulty(0.3, [ready, ready, ready, { eliteClean: 3 }]), 0.4);
+  assert.equal(sharedDifficulty(1, [ready, ready, ready, ready]), 1);
+  assert.equal(sharedDifficulty(0.95, [ready, ready, ready, ready]), 1);
+  assert.equal(sharedDifficulty(0, [fresh, fresh, fresh, fresh]), 0);
+});
+
+test('die Liga wendet die gemeinsame Schwierigkeit an: aus trainierten Fahrern steigt sie wirklich', () => {
+  const fahren = createTrainer({ seed: 2 });
+  for (let i = 0; i < 25; i++) runGeneration(fahren);
+  const league = createLeague({ seed: 4, evo: { popSize: 6 }, driver: { genome: fahren.proven.genome, sizes: fahren.sizes, difficulty: 0.2 } });
+  let prev = league.difficulty, rises = 0;
+  for (let g = 0; g < 4; g++) {
+    runLeagueGeneration(league);
+    const expected = sharedDifficulty(prev, league.teams.map((t) => t.trainer.history.at(-1)));
+    assert.equal(league.difficulty, expected);
+    for (const { trainer } of league.teams) assert.equal(trainer.difficulty, league.difficulty);
+    if (league.difficulty > prev) rises++;
+    prev = league.difficulty;
+  }
+  assert.ok(rises >= 1, 'die Schwierigkeit stieg in vier Generationen nie');
+});
+
+test('restoreLeague verwirft einen Stand mit anderen Autowerten oder Netzgrößen als im Code', () => {
+  const league = small();
+  runLeagueGeneration(league);
+  const good = JSON.parse(JSON.stringify(serializeLeague(league)));
+  const tuned = JSON.parse(JSON.stringify(good)); tuned.teams[0].trainer.spec.power = 999999;
+  assert.equal(restoreLeague(tuned), null);
+  const missing = JSON.parse(JSON.stringify(good)); delete missing.teams[1].trainer.spec.grip;
+  assert.equal(restoreLeague(missing), null);
+  const sized = JSON.parse(JSON.stringify(good)); sized.teams[3].trainer.sizes = [15, 16, 16, 2];
+  assert.equal(restoreLeague(sized), null);
+  assert.ok(restoreLeague(good));
+});
+
+test('die Teams testen in verschiedenen Generationen, nie alle auf einmal', () => {
+  const league = small();
+  for (let g = 0; g < 6; g++) runLeagueGeneration(league);
+  const gens = league.teams.map((t) => t.trainer.tests.map((x) => x.gen));
+  // each team tests every fifth generation, each in its own
+  assert.deepEqual(gens, [[5], [4], [3], [2]]);
+  const restored = restoreLeague(JSON.parse(JSON.stringify(serializeLeague(league))));
+  assert.deepEqual(restored.teams.map((t) => t.trainer.testOffset), [0, 1, 2, 3]);
 });

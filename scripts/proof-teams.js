@@ -63,6 +63,16 @@ if (process.send) {
         if (a.retired === b.retired && a.distance < b.distance) problems.push(`Strecke ${index}: Platz ${a.position} hinter Platz ${b.position} in der Distanz`);
         if (a.retired && !b.retired) problems.push(`Strecke ${index}: Ausgefallener vor Fahrendem`);
       }
+      // every row must say what its car says
+      for (const row of rows) {
+        const car = race.entries[row.index].car;
+        const where = `Strecke ${index}, ${row.team.id}`;
+        if (row.team !== race.entries[row.index].team) problems.push(`${where}: Zeile gehört zu einem anderen Team`);
+        if (row.distance !== Math.max(0, car.progress)) problems.push(`${where}: Distanz ${row.distance} gegen ${car.progress}`);
+        if (row.laps !== car.laps || row.stops !== car.stops || row.stint !== car.stints.length) problems.push(`${where}: Runden, Stopps oder Stint weichen ab`);
+        if ((row.status === 'ziel') !== (car.endReason === 'zeit')) problems.push(`${where}: Status ${row.status} gegen ${car.endReason}`);
+        if (Math.abs(row.gap - (rows[0].distance - row.distance)) > 1e-9) problems.push(`${where}: Abstand stimmt nicht`);
+      }
       race.entries.forEach((entry, i) => {
         const driven = bars[i].stints.reduce((sum, s) => sum + (s.end - s.start), 0);
         if (Math.abs(driven + entry.car.pitTime - entry.car.time) > 1) problems.push(`Strecke ${index}, ${entry.team.id}: Stints ${driven.toFixed(0)} s + Box ${entry.car.pitTime.toFixed(0)} s passen nicht zur Zeit ${entry.car.time.toFixed(0)} s`);
@@ -111,7 +121,7 @@ if (process.send) {
   results.sort((a, b) => a.seed - b.seed);
   console.log(`Nachweis Teams: Liga über ${gens} Generationen, aufbauend auf ${FAHREN_GENS} Generationen "Fahren lernen" (bester Fahrer, ${FREEZE_DRIVER_GENS} Generationen eingefroren)`);
   console.log(`Danach ${RACE_TRACKS.length} Geisterrennen je Startwert auf Kontrollstrecken, ${RACE_SECONDS} s. Jedes Team wählt sein Auto in einem Qualifying auf zwei anderen Kontrollstrecken.\n`);
-  console.log('Seed | Team      | im Ziel | Siege | Distanz  | % des Besten | Stopps | Stint   | Tempo-Vorgabe | Ausfälle');
+  console.log('Seed | Team      | im Ziel | Siege | Distanz  | % des Besten | Stopps | Stint   | Tempo am Ende | Ausfälle');
   console.log('-----|-----------|---------|-------|----------|--------------|--------|---------|---------------|---------');
   let passed = 0, problems = 0, hopeless = [];
   for (const r of results) {
