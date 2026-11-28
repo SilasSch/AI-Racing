@@ -85,3 +85,48 @@ export function stintBars(race) {
     return { team: entry.team, stints, stops, out };
   });
 }
+
+/**
+ * The cars a team may choose from for a race: the best of the last generation, which sit
+ * unchanged at the front of the population, plus the champion and the best-tested car.
+ */
+export function raceCandidates(trainer) {
+  const list = trainer.gen > 0 ? trainer.genomes.slice(0, trainer.evo.elites) : [];
+  for (const extra of [trainer.proven?.genome, trainer.champion]) {
+    if (extra && !list.includes(extra)) list.push(extra);
+  }
+  return list;
+}
+
+/**
+ * Qualifying: every candidate drives every track for the race time. The car with the fewest
+ * retirements wins, then the one with the most distance, then the earlier candidate.
+ * One generation's champion is often a lucky car; this picks the one that holds up.
+ * @param {Float32Array[]} candidates
+ * @param {{sizes:number[], rules:object, spec:object}} base
+ * @param {object[]} tracks tracks that are neither training tracks nor the race track
+ * @param {number} seconds
+ * @param {(world:object) => void} [prepare] called on each fresh world (tests use it)
+ * @returns {{genome:Float32Array, index:number, results:{retired:number, distance:number}[]}|null}
+ */
+export function qualify(candidates, base, tracks, seconds, prepare) {
+  if (!candidates.length) return null;
+  const results = candidates.map((genome) => {
+    let retired = 0, distance = 0;
+    for (const track of tracks) {
+      const world = createWorld(track, base.rules, base.spec, base.sizes, [genome], { seconds });
+      if (prepare) prepare(world);
+      while (!world.done) stepWorld(world);
+      const car = world.cars[0];
+      if (car.endReason !== 'zeit') retired++;
+      if (car.progress > 0) distance += car.progress;
+    }
+    return { retired, distance };
+  });
+  let best = 0;
+  for (let i = 1; i < results.length; i++) {
+    const a = results[i], b = results[best];
+    if (a.retired < b.retired || (a.retired === b.retired && a.distance > b.distance)) best = i;
+  }
+  return { genome: candidates[best], index: best, results };
+}

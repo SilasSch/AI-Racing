@@ -3,36 +3,52 @@
 // Passed when in at least one race all four teams reach the finish, and the standings and
 // stints agree with the simulation. Whether the teams end up with different strategies is
 // the experiment; the table reports it as it comes out.
-// usage: node scripts/proof-teams.js [--seeds 3] [--gens 60] [--first 1]
+// usage: node scripts/proof-teams.js [--seeds 3] [--gens 60] [--first 1] [--save DIR] [--load DIR]
 import { fork } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import os from 'node:os';
 import { createTrainer, runGeneration, validationTracks, FREEZE_DRIVER_GENS } from '../src/core/trainer.js';
-import { createLeague, runLeagueGeneration } from '../src/core/league.js';
-import { createRace, runRace, standings, stintBars } from '../src/core/race.js';
+import fs from 'node:fs';
+import path from 'node:path';
+import { createLeague, runLeagueGeneration, serializeLeague, restoreLeague } from '../src/core/league.js';
+import { createRace, runRace, standings, stintBars, qualify, raceCandidates } from '../src/core/race.js';
 import { TEAMS } from '../src/core/teams.js';
 
 const FAHREN_GENS = 60;
 const RACE_TRACKS = [20, 35, 50, 65, 80, 95];
 const RACE_SECONDS = 480;
+const QUALI_TRACKS = [5, 57]; // control tracks no race below uses
 const arg = (name, fallback) => {
   const i = process.argv.indexOf(`--${name}`);
   return i > 0 ? Number(process.argv[i + 1]) : fallback;
 };
+// --save DIR writes each trained league there; --load DIR races saved leagues instead of training
+const text = (name) => {
+  const i = process.argv.indexOf(`--${name}`);
+  return i > 0 ? process.argv[i + 1] : null;
+};
 
 if (process.send) {
-  process.on('message', ({ seed, gens }) => {
+  process.on('message', ({ seed, gens, save, load }) => {
     const t0 = Date.now();
-    const fahren = createTrainer({ seed });
-    while (fahren.gen < FAHREN_GENS) runGeneration(fahren);
-    const league = createLeague({
-      seed, freezeDriverGens: FREEZE_DRIVER_GENS,
-      driver: { genome: fahren.proven?.genome ?? fahren.champion, sizes: fahren.sizes, difficulty: fahren.difficulty },
-    });
+    let league = null;
+    if (load) league = restoreLeague(JSON.parse(fs.readFileSync(path.join(load, `liga-${seed}.json`), 'utf8')));
+    if (!league) {
+      const fahren = createTrainer({ seed });
+      while (fahren.gen < FAHREN_GENS) runGeneration(fahren);
+      league = createLeague({
+        seed, freezeDriverGens: FREEZE_DRIVER_GENS,
+        driver: { genome: fahren.proven?.genome ?? fahren.champion, sizes: fahren.sizes, difficulty: fahren.difficulty },
+      });
+    }
     while (league.gen < gens) runLeagueGeneration(league);
-    const entries = league.teams.map(({ team, trainer }) => ({
-      team, genome: trainer.proven?.genome ?? trainer.champion, sizes: trainer.sizes, rules: trainer.rules, spec: trainer.spec,
-    }));
+    if (save) { fs.mkdirSync(save, { recursive: true }); fs.writeFileSync(path.join(save, `liga-${seed}.json`), JSON.stringify(serializeLeague(league))); }
+    // As on the page: each team picks its race car in a qualifying on tracks of its own.
+    const qualiTracks = QUALI_TRACKS.map((i) => validationTracks()[i]);
+    const entries = league.teams.map(({ team, trainer }) => {
+      const base = { sizes: trainer.sizes, rules: trainer.rules, spec: trainer.spec };
+      return { team, genome: qualify(raceCandidates(trainer), base, qualiTracks, RACE_SECONDS).genome, ...base };
+    });
     const teams = Object.fromEntries(TEAMS.map((t) => [t.id, { finished: 0, distance: 0, stops: 0, stint: 0, stints: 0, pace: 0, wins: 0, reasons: {} }]));
     let allFinished = 0;
     const problems = [];
@@ -88,13 +104,13 @@ if (process.send) {
       const child = fork(fileURLToPath(import.meta.url));
       child.on('message', (r) => results.push(r));
       child.on('exit', () => { running--; launch(); });
-      child.send({ seed, gens });
+      child.send({ seed, gens, save: text('save'), load: text('load') });
     };
     for (let i = 0; i < workers; i++) launch();
   });
   results.sort((a, b) => a.seed - b.seed);
   console.log(`Nachweis Teams: Liga über ${gens} Generationen, aufbauend auf ${FAHREN_GENS} Generationen "Fahren lernen" (bester Fahrer, ${FREEZE_DRIVER_GENS} Generationen eingefroren)`);
-  console.log(`Danach ${RACE_TRACKS.length} Geisterrennen je Startwert auf Kontrollstrecken, ${RACE_SECONDS} s. Jedes Team stellt sein bestes Auto.\n`);
+  console.log(`Danach ${RACE_TRACKS.length} Geisterrennen je Startwert auf Kontrollstrecken, ${RACE_SECONDS} s. Jedes Team wählt sein Auto in einem Qualifying auf zwei anderen Kontrollstrecken.\n`);
   console.log('Seed | Team      | im Ziel | Siege | Distanz  | % des Besten | Stopps | Stint   | Tempo-Vorgabe | Ausfälle');
   console.log('-----|-----------|---------|-------|----------|--------------|--------|---------|---------------|---------');
   let passed = 0, problems = 0, hopeless = [];

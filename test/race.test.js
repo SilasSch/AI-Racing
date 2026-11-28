@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createRace, stepRace, runRace, standings, stintBars } from '../src/core/race.js';
+import { createRace, stepRace, runRace, standings, stintBars, qualify, raceCandidates } from '../src/core/race.js';
 import { DT, RULES_AUSDAUER } from '../src/core/rules.js';
 import { ENDURANCE } from '../src/core/endurance.js';
 import { STRATEGY_SIZES } from '../src/core/strategy.js';
@@ -165,4 +165,35 @@ test('Rennen ohne Einträge ist sofort fertig', () => {
   stepRace(race);
   assert.equal(race.done, true);
   assert.deepEqual(standings(race), []);
+});
+
+test('Qualifying: das zuverlässigste Auto gewinnt, nicht das schnellste, das ausfällt', () => {
+  const base = { sizes: [15, 4, 2], rules: rulesWith(THIRSTY), spec: CAR };
+  const dry = entry('dry', NEVER).genome;      // drives on without pitting and runs out of fuel
+  const safe = entry('safe', ALWAYS).genome;   // pits every lap and finishes
+  const q = qualify([dry, safe], base, [track], 320, (world) => { world.cars[0].state.vx = 9; });
+  assert.equal(q.index, 1);
+  assert.equal(q.genome, safe);
+  assert.equal(q.results.length, 2);
+  assert.equal(q.results[0].retired, 1);
+  assert.equal(q.results[1].retired, 0);
+});
+
+test('Qualifying: unter gleich zuverlässigen entscheidet die Distanz, bei Gleichstand der frühere Kandidat', () => {
+  const frugal = rulesWith({ ...ENDURANCE, idle: 0, burn: 1e-6 });
+  const base = { sizes: [15, 4, 2], rules: frugal, spec: CAR };
+  const stays = entry('s', NEVER).genome, pits = entry('p', ALWAYS).genome;
+  const prep = (world) => { world.cars[0].state.vx = 9; };
+  assert.equal(qualify([pits, stays], base, [track], 200, prep).index, 1); // no stops, more distance
+  assert.equal(qualify([stays, Float32Array.from(stays)], base, [track], 200, prep).index, 0);
+  assert.equal(qualify([], base, [track], 200), null);
+});
+
+test('raceCandidates: die unveränderten Besten der letzten Generation, dazu proven und champion, ohne Doppelte', () => {
+  const a = new Float32Array(3), b = new Float32Array(3), c = new Float32Array(3), d = new Float32Array(3);
+  const trainer = { genomes: [a, b, c, d], evo: { elites: 2 }, proven: { genome: d }, champion: a, gen: 3 };
+  assert.deepEqual(raceCandidates(trainer), [a, b, d]);
+  assert.deepEqual(raceCandidates({ ...trainer, proven: null, champion: null }), [a, b]);
+  // before the first generation there are no elites yet
+  assert.deepEqual(raceCandidates({ ...trainer, gen: 0, proven: null, champion: null }), []);
 });

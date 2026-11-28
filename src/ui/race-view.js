@@ -1,6 +1,6 @@
 // The race tab: a ghost race of the four teams with standings and strategy chart.
 import { generateTrack } from '../core/generator.js';
-import { createRace, stepRace, standings, stintBars } from '../core/race.js';
+import { createRace, stepRace, standings, stintBars, qualify, raceCandidates } from '../core/race.js';
 import { DT, RULES_AUSDAUER } from '../core/rules.js';
 import { TEAMS } from '../core/teams.js';
 import { createTrackView } from './view-track.js';
@@ -44,16 +44,17 @@ export function initRaceView({ getTheme, getLeague }) {
   let lastTable = 0;
   let visible = false;
   let finished = false;
+  let qualifying = false;
 
   /** The cars the teams field, or the reason there is no race yet. */
   function lineup() {
     const league = getLeague();
     if (!league || league.gen < 1) return { reason: 'Für ein Rennen braucht es trainierte Teams. Starte im Tab „Training“ den Modus „Teams“ und lass mindestens eine Generation laufen.' };
-    const entries = league.teams.map(({ team, trainer }) => ({
-      team, genome: trainer.proven?.genome ?? trainer.champion, sizes: trainer.sizes, rules: trainer.rules, spec: trainer.spec,
+    const teams = league.teams.map(({ team, trainer }) => ({
+      team, candidates: raceCandidates(trainer), sizes: trainer.sizes, rules: trainer.rules, spec: trainer.spec,
     }));
-    if (entries.some((e) => !e.genome)) return { reason: 'Noch hat nicht jedes Team ein bestes Auto. Lass das Training eine Generation weiterlaufen.' };
-    return { entries, difficulty: league.difficulty };
+    if (teams.some((t) => !t.candidates.length)) return { reason: 'Noch hat nicht jedes Team ein bestes Auto. Lass das Training eine Generation weiterlaufen.' };
+    return { teams, difficulty: league.difficulty };
   }
 
   function renderTable() {
@@ -119,8 +120,8 @@ export function initRaceView({ getTheme, getLeague }) {
     const ready = lineup();
     const runningNow = Boolean(race && !finished);
     button.textContent = runningNow ? 'Abbrechen' : 'Rennen starten';
-    button.disabled = !runningNow && !ready.entries;
-    if (!race) message.textContent = ready.reason ?? `Bereit: vier Autos, ${source === 'drawn' ? 'deine gezeichnete Strecke' : 'eine neue Zufallsstrecke'}, ${clock(seconds)} Minuten.`;
+    button.disabled = (!runningNow && !ready.teams) || qualifying;
+    if (!race && !qualifying) message.textContent = ready.reason ?? `Bereit: vier Autos, ${source === 'drawn' ? 'deine gezeichnete Strecke' : 'eine neue Zufallsstrecke'}, ${clock(seconds)} Minuten.`;
   }
 
   function stop() {
@@ -145,11 +146,29 @@ export function initRaceView({ getTheme, getLeague }) {
 
   function begin() {
     const ready = lineup();
-    if (!ready.entries) { refresh(); return; }
+    if (!ready.teams || qualifying) { refresh(); return; }
     const drawn = getDrawnTrack();
     if (source === 'drawn' && !drawn) { source = 'new'; }
     const track = source === 'drawn' ? drawn : generateTrack(unseenSeed(), ready.difficulty);
-    race = createRace(track, ready.entries, Number(secondsInput.value));
+    const seconds = Number(secondsInput.value);
+    // Qualifying first: it takes a moment, so say so and let the page paint before computing.
+    qualifying = true;
+    message.textContent = 'Qualifying: Jedes Team lässt seine besten Autos auf zwei anderen unbekannten Strecken fahren.';
+    refresh();
+    setTimeout(() => {
+      qualifying = false;
+      if (!visible) { refresh(); return; }
+      const qualiTracks = [generateTrack(unseenSeed(), ready.difficulty), generateTrack(unseenSeed(), ready.difficulty)];
+      const entries = ready.teams.map((t) => ({
+        team: t.team, sizes: t.sizes, rules: t.rules, spec: t.spec,
+        genome: qualify(t.candidates, t, qualiTracks, seconds).genome,
+      }));
+      start(track, entries, seconds);
+    }, 40);
+  }
+
+  function start(track, entries, seconds) {
+    race = createRace(track, entries, seconds);
     finished = false;
     carry = 0;
     view.setTrack(track);
