@@ -1,0 +1,168 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createRace, stepRace, runRace, standings, stintBars } from '../src/core/race.js';
+import { DT, RULES_AUSDAUER } from '../src/core/rules.js';
+import { ENDURANCE } from '../src/core/endurance.js';
+import { STRATEGY_SIZES } from '../src/core/strategy.js';
+import { buildTrack } from '../src/core/track.js';
+import { CAR } from '../src/core/car.js';
+import { genomeLength } from '../src/core/net.js';
+import { kreis, near } from './helpers.js';
+
+const track = buildTrack(kreis(100, 24), 8);
+const THIRSTY = { ...ENDURANCE, idle: 0, burn: 5.7e-4 }; // the slow circle driver empties it in about 100 s
+const rulesWith = (endurance) => ({ ...RULES_AUSDAUER, endurance, pit: { ...RULES_AUSDAUER.pit, exitSpeed: 9 } });
+const NEVER = [-0.9, 0.99, -0.9, 0.999], ALWAYS = [0.9, 0.999, 0.9, 0.999];
+
+function genome(sizes, steer, throttle, strategy) {
+  const driver = genomeLength(sizes);
+  const g = new Float32Array(driver + genomeLength(STRATEGY_SIZES));
+  g[driver - 1] = Math.atanh(throttle);
+  g[driver - 1 - (sizes.at(-2) + 1)] = Math.atanh(steer);
+  const hidden = STRATEGY_SIZES[1];
+  const outStart = driver + (STRATEGY_SIZES[0] + 1) * hidden;
+  strategy.forEach((v, i) => { g[outStart + i * (hidden + 1) + hidden] = Math.atanh(v); });
+  return g;
+}
+/** Entry of a slow circle driver. `name` stands in for a team. */
+function entry(name, strategy, opts = {}) {
+  const sizes = opts.sizes ?? [15, 4, 2];
+  return {
+    team: { id: name, name, letter: name[0] },
+    genome: genome(sizes, opts.steer ?? 0.052, opts.throttle ?? 0.02, strategy),
+    sizes, rules: rulesWith(opts.endurance ?? THIRSTY), spec: CAR,
+  };
+}
+function start(entries, seconds) {
+  const race = createRace(track, entries, seconds);
+  for (const e of race.entries) e.car.state.vx = 9;
+  return race;
+}
+
+test('alle Autos fahren dieselbe Strecke und dieselbe Zeit', () => {
+  const race = start([entry('a', ALWAYS), entry('b', ALWAYS)], 100);
+  assert.equal(race.entries.length, 2);
+  for (const e of race.entries) { assert.equal(e.world.track, track); assert.equal(e.world.cars.length, 1); assert.equal(e.car, e.world.cars[0]); }
+  stepRace(race);
+  near(race.time, DT, 1e-9);
+  runRace(race);
+  assert.equal(race.done, true);
+  near(race.time, 100, DT);
+  for (const e of race.entries) near(e.car.time, 100, DT);
+});
+
+test('Rangliste nach Distanz, Abstand zum Ersten in Metern', () => {
+  const race = start([entry('pitter', ALWAYS), entry('stayer', NEVER, { endurance: { ...ENDURANCE, idle: 0, burn: 1e-6 } })], 200);
+  runRace(race);
+  const rows = standings(race);
+  assert.deepEqual(rows.map((r) => r.position), [1, 2]);
+  assert.equal(rows[0].team.id, 'stayer'); // never stood in the pit
+  assert.equal(rows[0].gap, 0);
+  near(rows[1].gap, rows[0].distance - rows[1].distance, 1e-9);
+  assert.ok(rows[1].gap > 50);
+  assert.equal(rows[1].stops, rows[1].laps);
+  for (const r of rows) {
+    assert.equal(r.status, 'ziel');
+    for (const k of ['fuel', 'tyres', 'damage']) assert.ok(r[k] >= 0 && r[k] <= 1, k);
+    assert.ok(Number.isInteger(r.laps) && Number.isInteger(r.stint) && r.stint >= 1);
+  }
+});
+
+test('Ausgefallene stehen hinter allen anderen, mit ihrem Grund', () => {
+  // "dry" drives further before it runs out than "slow" gets in the whole race, but it is out
+  const race = start([entry('dry', NEVER), entry('slow', ALWAYS)], 320);
+  runRace(race);
+  const rows = standings(race);
+  assert.equal(rows[0].team.id, 'slow');
+  assert.equal(rows[1].team.id, 'dry');
+  assert.equal(rows[1].status, 'sprit');
+  assert.equal(rows[1].fuel, 0);
+});
+
+test('unter Ausgefallenen entscheidet die Distanz', () => {
+  const stuck = entry('stuck', NEVER, { throttle: 0 });
+  const race = start([stuck, entry('dry', NEVER)], 320);
+  race.entries[0].car.state.vx = 0;
+  runRace(race);
+  const rows = standings(race);
+  assert.deepEqual(rows.map((r) => r.team.id), ['dry', 'stuck']);
+  assert.equal(rows[1].status, 'stillstand');
+});
+
+test('Gleichstand: Reihenfolge der Einträge, Plätze ohne Lücke', () => {
+  const race = start([entry('eins', ALWAYS), entry('zwei', ALWAYS), entry('drei', ALWAYS)], 120);
+  for (let i = 0; i < 400; i++) stepRace(race);
+  const rows = standings(race);
+  assert.deepEqual(rows.map((r) => r.team.id), ['eins', 'zwei', 'drei']);
+  assert.deepEqual(rows.map((r) => r.position), [1, 2, 3]);
+  assert.deepEqual(rows.map((r) => r.gap), [0, 0, 0]);
+  for (const r of rows) assert.equal(r.status, 'fährt');
+});
+
+test('Auto in der Box bei Rennende: Status box, Distanz bis zur Einfahrt, Rennen ist fertig', () => {
+  const probe = start([entry('a', ALWAYS)], 320);
+  while (!probe.entries[0].car.pit) stepRace(probe);
+  const race = start([entry('a', ALWAYS)], probe.time + 3);
+  for (let i = 0; i < Math.round((probe.time + 1) / DT); i++) stepRace(race);
+  assert.equal(standings(race)[0].status, 'box');
+  assert.equal(standings(race)[0].inPit, true);
+  runRace(race);
+  assert.equal(race.done, true);
+  const row = standings(race)[0];
+  assert.equal(row.status, 'ziel');
+  near(row.distance, track.length, 3);
+});
+
+test('alle fallen aus: das Rennen endet vor der Zeit', () => {
+  const race = start([entry('a', NEVER), entry('b', NEVER)], 320);
+  runRace(race);
+  assert.equal(race.done, true);
+  assert.ok(race.time < 300, `time ${race.time}`);
+  for (const r of standings(race)) assert.equal(r.status, 'sprit');
+});
+
+test('stintBars stimmen mit den Autos überein; der laufende Stint endet bei der aktuellen Zeit', () => {
+  const race = start([entry('pitter', ALWAYS), entry('dry', NEVER)], 320);
+  for (let i = 0; i < Math.round(150 / DT); i++) stepRace(race);
+  let bars = stintBars(race);
+  assert.equal(bars.length, 2);
+  const pitter = bars[0], car = race.entries[0].car;
+  assert.equal(pitter.team.id, 'pitter');
+  assert.equal(pitter.stops.length, car.stops);
+  assert.equal(pitter.stints.length, car.stints.length);
+  near(pitter.stints.at(-1).end, car.pit ? car.stints.at(-1).end : race.time, DT * 1.5);
+  assert.equal(pitter.out, null);
+  pitter.stints.forEach((s) => assert.ok(s.end >= s.start));
+  pitter.stops.forEach((t, i) => near(t, car.stints[i].end, 1e-9));
+  runRace(race);
+  bars = stintBars(race);
+  const dry = bars[1];
+  near(dry.out, race.entries[1].car.time, 1e-9);
+  near(dry.stints.at(-1).end, dry.out, 1e-9);
+  // stints plus standing time add up to the race time
+  const p = bars[0];
+  const driven = p.stints.reduce((sum, s) => sum + (s.end - s.start), 0);
+  near(driven + race.entries[0].car.pitTime, 320, 25); // the last stop may be cut off by the end
+});
+
+test('Autos mit verschiedenen Regelsätzen und Netzgrößen im selben Rennen', () => {
+  const big = entry('breit', ALWAYS, { sizes: [15, 9, 2], endurance: { ...THIRSTY, burn: 2e-4, tank: 70 } }); // small tank, but enough for a lap
+  const race = start([entry('schmal', ALWAYS), big], 100);
+  runRace(race);
+  const rows = standings(race);
+  assert.equal(rows.length, 2);
+  assert.equal(race.entries[1].world.rules.endurance.tank, 70);
+  for (const r of rows) assert.equal(r.status, 'ziel');
+});
+
+test('gleiche Eingabe, gleiches Ergebnis', () => {
+  const run = () => { const r = start([entry('a', ALWAYS), entry('b', NEVER)], 200); runRace(r); return standings(r).map((x) => [x.team.id, x.distance, x.status]); };
+  assert.deepEqual(run(), run());
+});
+
+test('Rennen ohne Einträge ist sofort fertig', () => {
+  const race = createRace(track, [], 100);
+  stepRace(race);
+  assert.equal(race.done, true);
+  assert.deepEqual(standings(race), []);
+});
