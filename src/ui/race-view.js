@@ -1,0 +1,210 @@
+// The race tab: a ghost race of the four teams with standings and strategy chart.
+import { generateTrack } from '../core/generator.js';
+import { createRace, stepRace, standings, stintBars } from '../core/race.js';
+import { DT, RULES_AUSDAUER } from '../core/rules.js';
+import { TEAMS } from '../core/teams.js';
+import { createTrackView } from './view-track.js';
+import { drawStrategy } from './view-strategy.js';
+import { getDrawnTrack } from './draw-mode.js';
+
+const SLICE_MS = 12;
+const TABLE_EVERY_MS = 200;
+const STATUS = { 'fährt': 'fährt', box: 'in der Box', ziel: 'im Ziel', schaden: 'Ausfall: Schaden', sprit: 'Ausfall: Tank leer', stillstand: 'Ausfall: steht' };
+const pct = (v) => `${Math.round(v * 100)} %`;
+const metres = (v) => `${Math.round(v).toLocaleString('de-DE')} m`;
+const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
+/** Seeds with the top bit set are never used for training tracks. */
+const unseenSeed = () => ((Math.floor(Math.random() * 4294967296) | 0x80000000) >>> 0);
+
+function cell(text, className) {
+  const td = document.createElement('td');
+  if (className) td.className = className;
+  td.textContent = text;
+  return td;
+}
+
+export function teamBadge(team) {
+  const badge = document.createElement('span');
+  badge.className = `badge ${team.colour}`;
+  badge.textContent = team.letter;
+  return badge;
+}
+
+export function initRaceView({ getTheme, getLeague }) {
+  const $ = (id) => document.getElementById(id);
+  const view = createTrackView($('cv-race'), getTheme);
+  const message = $('race-msg');
+  const button = $('btn-race');
+  const secondsInput = $('race-seconds');
+  let race = null;
+  let source = 'new'; // 'new' | 'drawn'
+  let speed = '16';
+  let carry = 0;
+  let lastFrame = 0;
+  let lastTable = 0;
+  let visible = false;
+  let finished = false;
+
+  /** The cars the teams field, or the reason there is no race yet. */
+  function lineup() {
+    const league = getLeague();
+    if (!league || league.gen < 1) return { reason: 'Für ein Rennen braucht es trainierte Teams. Starte im Tab „Training“ den Modus „Teams“ und lass mindestens eine Generation laufen.' };
+    const entries = league.teams.map(({ team, trainer }) => ({
+      team, genome: trainer.proven?.genome ?? trainer.champion, sizes: trainer.sizes, rules: trainer.rules, spec: trainer.spec,
+    }));
+    if (entries.some((e) => !e.genome)) return { reason: 'Noch hat nicht jedes Team ein bestes Auto. Lass das Training eine Generation weiterlaufen.' };
+    return { entries, difficulty: league.difficulty };
+  }
+
+  function renderTable() {
+    const table = $('standings');
+    const head = document.createElement('tr');
+    for (const h of ['Platz', 'Team', 'Runden', 'Abstand', 'Stint', 'Sprit', 'Reifen', 'Schaden', 'Stopps', 'Status']) {
+      const th = document.createElement('th');
+      th.textContent = h;
+      if (h === 'Team') th.className = 'left';
+      head.append(th);
+    }
+    const thead = document.createElement('thead');
+    thead.append(head);
+    const body = document.createElement('tbody');
+    const rows = race ? standings(race) : TEAMS.map((team) => ({ team, placeholder: true }));
+    for (const row of rows) {
+      const tr = document.createElement('tr');
+      const name = document.createElement('td');
+      const wrap = document.createElement('span');
+      wrap.className = 'name';
+      wrap.append(teamBadge(row.team), document.createTextNode(row.team.name));
+      name.append(wrap);
+      if (row.placeholder) {
+        tr.append(cell('–'), name, ...Array.from({ length: 8 }, () => cell('–')));
+      } else {
+        if (row.retired) tr.className = 'out';
+        tr.append(
+          cell(String(row.position)), name, cell(String(row.laps)), cell(row.position === 1 ? '–' : metres(row.gap)),
+          cell(String(row.stint)), cell(pct(row.fuel)), cell(pct(row.tyres)), cell(pct(row.damage)), cell(String(row.stops)),
+          cell(STATUS[row.status] ?? row.status),
+        );
+      }
+      body.append(tr);
+    }
+    table.replaceChildren(thead, body);
+    const seconds = race ? race.seconds : Number(secondsInput.value);
+    const bars = race ? stintBars(race) : TEAMS.map((team) => ({ team, stints: [], stops: [], out: null }));
+    drawStrategy($('strategy'), bars, seconds, race ? race.time : 0);
+  }
+
+  function paint() {
+    if (!visible) return;
+    if (!race) { view.drawMarkers([]); return; }
+    view.drawMarkers(race.entries.map((e) => ({
+      state: e.car.state, pit: Boolean(e.car.pit), out: !e.car.alive && e.car.endReason !== 'zeit', colour: e.team.colour, letter: e.team.letter,
+    })));
+  }
+
+  function refresh() {
+    const drawn = getDrawnTrack();
+    $('race-track-drawn').disabled = !drawn || Boolean(race && !finished);
+    $('race-track-new').disabled = Boolean(race && !finished);
+    if (!drawn && source === 'drawn') source = 'new';
+    $('race-track-new').setAttribute('aria-pressed', String(source === 'new'));
+    $('race-track-drawn').setAttribute('aria-pressed', String(source === 'drawn'));
+    $('race-track-drawn').title = drawn ? '' : 'Zeichne zuerst im Tab „Strecke zeichnen“ eine gültige Strecke.';
+    const seconds = Number(secondsInput.value);
+    $('race-seconds-value').textContent = `${clock(seconds)} min`;
+    const [min, max] = RULES_AUSDAUER.raceSeconds;
+    $('race-seconds-hint').textContent = seconds > max ? 'länger als im Training (dort knapp 7 bis gut 9 Minuten)' : seconds < min ? 'kürzer als im Training (dort knapp 7 bis gut 9 Minuten)' : '';
+    secondsInput.disabled = Boolean(race && !finished);
+    for (const s of ['1', '4', '16', 'max']) $(`race-speed-${s}`).setAttribute('aria-pressed', String(s === speed));
+    const ready = lineup();
+    const runningNow = Boolean(race && !finished);
+    button.textContent = runningNow ? 'Abbrechen' : 'Rennen starten';
+    button.disabled = !runningNow && !ready.entries;
+    if (!race) message.textContent = ready.reason ?? `Bereit: vier Autos, ${source === 'drawn' ? 'deine gezeichnete Strecke' : 'eine neue Zufallsstrecke'}, ${clock(seconds)} Minuten.`;
+  }
+
+  function stop() {
+    race = null;
+    finished = false;
+    view.setTrack(null);
+    renderTable();
+    refresh();
+    paint();
+  }
+
+  function finish() {
+    finished = true;
+    const rows = standings(race);
+    const winner = rows[0];
+    const outs = rows.filter((r) => r.retired).map((r) => `${r.team.name} (${STATUS[r.status].replace('Ausfall: ', '')})`);
+    const where = source === 'drawn' ? 'auf deiner gezeichneten Strecke' : 'auf einer neuen Zufallsstrecke';
+    message.textContent = `Rennen beendet ${where}. ${winner.retired ? 'Kein Auto kam ins Ziel.' : `Sieger: ${winner.team.name} mit ${metres(winner.distance)} und ${winner.stops} ${winner.stops === 1 ? 'Stopp' : 'Stopps'}.`}${outs.length ? ` Ausgefallen: ${outs.join(', ')}.` : ''}`;
+    renderTable();
+    refresh();
+  }
+
+  function begin() {
+    const ready = lineup();
+    if (!ready.entries) { refresh(); return; }
+    const drawn = getDrawnTrack();
+    if (source === 'drawn' && !drawn) { source = 'new'; }
+    const track = source === 'drawn' ? drawn : generateTrack(unseenSeed(), ready.difficulty);
+    race = createRace(track, ready.entries, Number(secondsInput.value));
+    finished = false;
+    carry = 0;
+    view.setTrack(track);
+    message.textContent = 'Das Rennen läuft.';
+    renderTable();
+    refresh();
+    lastFrame = performance.now();
+    requestAnimationFrame(frame);
+  }
+
+  function frame(now) {
+    if (!race || finished || !visible) return;
+    const delta = Math.min(100, now - lastFrame);
+    lastFrame = now;
+    if (speed === 'max') {
+      const start = performance.now();
+      while (!race.done && performance.now() - start < SLICE_MS) stepRace(race);
+    } else {
+      carry += (delta / 1000) * Number(speed);
+      let steps = Math.floor(carry / DT);
+      carry -= steps * DT;
+      while (steps-- > 0 && !race.done) stepRace(race);
+    }
+    paint();
+    if (race.done) { finish(); paint(); return; }
+    if (now - lastTable > TABLE_EVERY_MS) {
+      lastTable = now;
+      renderTable();
+      message.textContent = `Das Rennen läuft: ${clock(race.time)} von ${clock(race.seconds)}.`;
+    }
+    requestAnimationFrame(frame);
+  }
+
+  button.addEventListener('click', () => { if (race && !finished) stop(); else begin(); });
+  $('race-track-new').addEventListener('click', () => { source = 'new'; if (finished) stop(); else refresh(); });
+  $('race-track-drawn').addEventListener('click', () => { if (getDrawnTrack()) source = 'drawn'; if (finished) stop(); else refresh(); });
+  secondsInput.addEventListener('input', () => { if (finished) stop(); else { refresh(); if (!race) renderTable(); } });
+  for (const s of ['1', '4', '16', 'max']) $(`race-speed-${s}`).addEventListener('click', () => { speed = s; carry = 0; refresh(); });
+
+  document.addEventListener('rennlabor:view', (event) => {
+    const now = event.detail === 'rennen';
+    if (visible && !now && race && !finished) stop(); // leaving the tab ends a running race
+    visible = now;
+    if (!visible) return;
+    view.refresh();
+    renderTable();
+    refresh();
+    paint();
+  });
+  document.addEventListener('rennlabor:league', () => { if (visible && !race) refresh(); });
+  document.addEventListener('rennlabor:theme', () => { if (visible) { view.refresh(); paint(); } });
+  window.addEventListener('resize', () => { if (visible) { view.refresh(); renderTable(); paint(); } });
+
+  return {
+    /** Ends a running race, e.g. when the league it draws from is reset. */
+    abort() { if (race) stop(); },
+  };
+}

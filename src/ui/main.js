@@ -10,6 +10,9 @@ import { createChart } from './view-chart.js';
 import { updateGauges } from './gauges.js';
 import { initDrawMode } from './draw-mode.js';
 import { initProbe } from './probe.js';
+import { createLeague, advanceLeague, serializeLeague, restoreLeague, LEAGUE_POP_SIZE } from '../core/league.js';
+import { TEAMS } from '../core/teams.js';
+import { initRaceView, teamBadge } from './race-view.js';
 
 const MODES = {
   fahren: {
@@ -19,6 +22,10 @@ const MODES = {
   ausdauer: {
     key: 'rennlabor:ausdauer', rules: RULES_AUSDAUER, name: 'Ausdauer',
     note: 'Reifen, Sprit und Schaden kommen dazu. Ein zweites Netz lernt, wann die Box lohnt.',
+  },
+  teams: {
+    key: 'rennlabor:teams', rules: RULES_AUSDAUER, name: 'Teams',
+    note: 'Vier Teams mit verschiedenen Autos trainieren auf denselben Strecken. Im Tab „Rennen“ treten sie gegeneinander an.',
   },
 };
 const MODE_KEY = 'rennlabor:modus';
@@ -47,8 +54,18 @@ const trainers = {
   fahren: loadTrainer('fahren') ?? createTrainer({ seed: randomSeed() }),
   ausdauer: loadTrainer('ausdauer'), // null until the user chooses how endurance starts
 };
-let mode = loadState(MODE_KEY) === 'ausdauer' ? 'ausdauer' : 'fahren';
-let trainer = trainers[mode];
+// The league of four teams, or null until the user chooses how it starts.
+let league = restoreLeague(loadState(MODES.teams.key));
+let teamIndex = 0; // the team whose cars the track shows
+const storedMode = loadState(MODE_KEY);
+let mode = Object.hasOwn(MODES, storedMode) ? storedMode : 'fahren';
+
+/** The trainer the page shows: the mode's own, or in team mode the selected team's. */
+function currentTrainer() {
+  if (mode === 'teams') return league ? league.teams[teamIndex].trainer : null;
+  return trainers[mode];
+}
+let trainer = currentTrainer();
 let running = false;
 let speed = '1';
 let carry = 0; // simulated seconds not yet turned into steps
@@ -69,14 +86,23 @@ export function getChampion() {
     ? `Auto aus Generation ${proven.gen} (bisher bestes Testergebnis: ${proven.passed} von 20)`
     : `Bestes Auto aus Generation ${trainer.gen} (noch nicht getestet)`;
   return {
-    genome, label, modeName: MODES[mode].name,
+    genome, label, modeName: mode === 'teams' ? `Teams, ${TEAMS[teamIndex].name}` : MODES[mode].name,
     sizes: trainer.sizes, rules: trainer.rules, spec: trainer.spec, difficulty: trainer.difficulty,
   };
 }
 
 function save() {
   lastSave = performance.now();
-  if (trainer) saveState(MODES[mode].key, serialize(trainer));
+  if (mode === 'teams') {
+    if (league) saveState(MODES.teams.key, serializeLeague(league));
+  } else if (trainer) {
+    saveState(MODES[mode].key, serialize(trainer));
+  }
+}
+
+/** Advances training by `steps`: one trainer, or in team mode the whole league in lockstep. */
+function step(steps) {
+  return mode === 'teams' ? advanceLeague(league, steps) : advance(trainer, steps);
 }
 
 function setRunning(next) {
@@ -121,7 +147,7 @@ function syncInputs() {
 
 /** The line beside the mode switch: what this mode is, or which phase of learning runs. */
 function modeNote() {
-  if (mode === 'ausdauer' && trainer && trainer.freezeGens > 0) {
+  if (mode !== 'fahren' && trainer && trainer.freezeGens > 0) {
     return trainer.gen < trainer.freezeGens
       ? `Phase 1 von 2: Nur der Boxenfunk lernt. Der Fahrer ist bis Generation ${trainer.freezeGens} eingefroren, alle Autos fahren gleich.`
       : 'Phase 2 von 2: Fahrer und Boxenfunk lernen gemeinsam.';
@@ -143,16 +169,19 @@ function bestDriver() {
 function onGeneration() {
   updateStats();
   $('mode-note').textContent = modeNote();
-  chart.update(trainer.history, trainer.tests, { endurance: mode === 'ausdauer' });
-  if (performance.now() - lastSave > SAVE_EVERY_MS) save();
+  chart.update(trainer.history, trainer.tests, { endurance: mode !== 'fahren' });
+  renderLeague();
+  document.dispatchEvent(new CustomEvent('rennlabor:league'));
+  // A league state is about seven times as large as a single trainer's: save it less often.
+  if (performance.now() - lastSave > (mode === 'teams' ? 4 : 1) * SAVE_EVERY_MS) save();
 }
 
 const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
 
 function statusText(world, leader) {
   if (trainer.gen === 0 && world.steps === 0 && !running) {
-    return mode === 'ausdauer'
-      ? '<strong>60 Autos stehen am Start.</strong> Jedes hat einen Fahrer und einen Boxenfunk, der noch nichts weiß.'
+    return mode !== 'fahren'
+      ? '<strong>Die Autos stehen am Start.</strong> Jedes hat einen Fahrer und einen Boxenfunk, der noch nichts weiß.'
       : '<strong>60 Zufallsnetze stehen am Start.</strong> Nach dem Start scheitern fast alle sofort. Genau daraus wird gelernt.';
   }
   let alive = 0;
@@ -160,9 +189,10 @@ function statusText(world, leader) {
   const car = leader >= 0 ? world.cars[leader] : null;
   const kmh = car ? Math.round(car.state.vx * 3.6) : 0;
   const head = `Generation <strong>${trainer.gen + 1}</strong> · Strecke ${trainer.trackIndex + 1} von ${trainer.rules.tracksPerGen}`;
-  if (mode === 'ausdauer') {
+  if (mode !== 'fahren') {
     const lead = car ? ` · Führender: Runde ${car.laps + 1}, ${car.stops} ${car.stops === 1 ? 'Stopp' : 'Stopps'}, ${car.pit ? 'in der Box' : `${kmh} km/h`}` : '';
-    return `${head} · Rennzeit ${clock(world.time)} von ${clock(trainer.raceSeconds)} · <strong>${alive}</strong> von ${world.cars.length} im Rennen${lead}`;
+    const who = mode === 'teams' ? `Team <strong>${TEAMS[teamIndex].name}</strong> · ` : '';
+    return `${who}${head} · Rennzeit ${clock(world.time)} von ${clock(trainer.raceSeconds)} · <strong>${alive}</strong> von ${world.cars.length} im Rennen${lead}`;
   }
   return `${head} · <strong>${alive}</strong> von ${world.cars.length} Autos unterwegs · Führender ${kmh} km/h`;
 }
@@ -176,7 +206,7 @@ function draw() {
     if (trackView.track !== null) trackView.setTrack(null);
     trackView.draw(null, -1);
     netView.draw(MODES[mode].rules === RULES_AUSDAUER ? [15, 16, 16, 2] : [12, 16, 16, 2], null, null, null, MODES[mode].rules.channels);
-    $('status').innerHTML = 'Wähle unten, womit <strong>Ausdauer</strong> beginnt.';
+    $('status').innerHTML = `Wähle unten, womit <strong>${MODES[mode].name}</strong> beginnt.`;
     return;
   }
   const world = trainer.world;
@@ -185,7 +215,7 @@ function draw() {
   trackView.draw(world, leader);
   const car = world.cars[leader];
   netView.draw(trainer.sizes, car?.genome ?? null, car?.input ?? null, car?.scratch ?? null, trainer.rules.channels);
-  if (mode === 'ausdauer') {
+  if (mode !== 'fahren') {
     $('gauges-title').textContent = 'Führendes Auto';
     updateGauges(car ?? null, trainer.rules);
   }
@@ -201,12 +231,14 @@ function frame(now) {
   } else if (running && trainer) {
     if (speed === 'max') {
       const start = performance.now();
-      while (performance.now() - start < SLICE_MS) if (advance(trainer, 40)) onGeneration();
+      // Four teams cost four times as much per step, so the league gets smaller bites.
+      const bite = mode === 'teams' ? 10 : 40;
+      while (performance.now() - start < SLICE_MS) if (step(bite)) onGeneration();
     } else {
       carry += (delta / 1000) * Number(speed);
       const steps = Math.floor(carry / DT);
       carry -= steps * DT;
-      if (steps > 0 && advance(trainer, steps)) onGeneration();
+      if (steps > 0 && step(steps)) onGeneration();
     }
     dirty = true;
   }
@@ -228,8 +260,14 @@ function pickSeed() {
 
 /** Brings every mode-dependent part of the page in line with `mode` and `trainer`. */
 function refresh() {
-  const endurance = mode === 'ausdauer';
+  const endurance = mode !== 'fahren';
+  const teams = mode === 'teams';
   for (const name of Object.keys(MODES)) $(`mode-${name}`).setAttribute('aria-pressed', String(name === mode));
+  $('team-picker').hidden = !(teams && league);
+  $('league').hidden = !(teams && league);
+  $('explain-teams').hidden = !teams;
+  renderTeamPicker();
+  renderLeague();
   $('mode-note').textContent = modeNote();
   $('start-choice').hidden = !(endurance && !trainer);
   $('speed-16').hidden = !endurance;
@@ -237,19 +275,24 @@ function refresh() {
   $('gauges').hidden = !(endurance && trainer);
   $('tile-stops').hidden = !endurance;
   $('tiles').classList.toggle('four', endurance);
-  $('explain-ausdauer').hidden = !endurance;
+  $('explain-ausdauer').hidden = mode !== 'ausdauer';
   $('explain-fahren').hidden = endurance;
   if (endurance && !trainer) {
     const best = bestDriver();
     const enough = trainers.fahren.gen >= MIN_DRIVER_GENS && best !== null;
     $('btn-from-drivers').disabled = !enough;
+    const cars = teams ? `Alle ${LEAGUE_POP_SIZE} Autos jedes der vier Teams` : 'Alle 60 Autos';
+    $('choice-title').textContent = `Womit soll „${MODES[mode].name}“ beginnen?`;
     $('drivers-why').textContent = enough
-      ? `Alle 60 Autos bekommen ${best.which} als Fahrer. ${FREEZE_DRIVER_GENS} Generationen lang lernt nur der Boxenfunk, danach beide.`
+      ? `${cars} bekommen ${best.which} als Fahrer. ${FREEZE_DRIVER_GENS} Generationen lang lernt nur der Boxenfunk, danach beide.`
       : `Dafür braucht „Fahren lernen“ mindestens ${MIN_DRIVER_GENS} Generationen. Bisher sind es ${trainers.fahren.gen}.`;
+    $('zero-why').textContent = teams
+      ? `Vier mal ${LEAGUE_POP_SIZE} Zufallsnetze. Sie müssen Fahren und Boxenstrategie zugleich lernen, das dauert deutlich länger.`
+      : '60 Zufallsnetze. Sie müssen Fahren und Boxenstrategie zugleich lernen, das dauert deutlich länger.';
   }
   syncInputs();
   updateStats();
-  chart.update(trainer?.history ?? [], trainer?.tests ?? [], { endurance: mode === 'ausdauer' });
+  chart.update(trainer?.history ?? [], trainer?.tests ?? [], { endurance: mode !== 'fahren' });
   setRunning(false);
   trackView.refresh();
   dirty = true;
@@ -260,7 +303,7 @@ function setMode(next) {
   override?.stop();
   save();
   mode = next;
-  trainer = trainers[mode];
+  trainer = currentTrainer();
   carry = 0;
   seedTyped = false;
   $('seed-hint').hidden = true;
@@ -292,7 +335,98 @@ function startEndurance(fromDrivers) {
   refresh();
 }
 
+/** Starts the league of four teams: from the best driver of "fahren", or from random nets. */
+function startLeague(fromDrivers) {
+  const seed = pickSeed();
+  if (seed === null) return;
+  $('seed-hint').hidden = true;
+  seedTyped = false;
+  let next = null;
+  if (fromDrivers) {
+    const best = bestDriver();
+    next = best && createLeague({ seed, freezeDriverGens: FREEZE_DRIVER_GENS, driver: { genome: best.genome, sizes: best.sizes, difficulty: best.difficulty } });
+    $('start-note').hidden = Boolean(next);
+  } else {
+    $('start-note').hidden = true;
+  }
+  league = next ?? createLeague({ seed });
+  teamIndex = 0;
+  trainer = currentTrainer();
+  raceView.abort();
+  refresh();
+  document.dispatchEvent(new CustomEvent('rennlabor:league'));
+}
+
+function renderTeamPicker() {
+  const picker = $('team-picker');
+  if (picker.children.length !== TEAMS.length) {
+    picker.replaceChildren(...TEAMS.map((team, i) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.id = `team-${team.id}`;
+      button.title = team.blurb;
+      button.append(teamBadge(team), document.createTextNode(team.name));
+      button.addEventListener('click', () => {
+        if (!league) return;
+        override?.stop();
+        teamIndex = i;
+        trainer = currentTrainer();
+        renderTeamPicker();
+        syncInputs();
+        updateStats();
+        chart.update(trainer.history, trainer.tests, { endurance: true });
+        dirty = true;
+      });
+      return button;
+    }));
+    $('team-blurbs').textContent = TEAMS.map((team) => `${team.name}: ${team.blurb}`).join(' ');
+  }
+  [...picker.children].forEach((button, i) => button.setAttribute('aria-pressed', String(i === teamIndex)));
+}
+
+/** The league table: what each team's best car did in the last generation. */
+function renderLeague() {
+  const table = $('league-table');
+  if (!league) { table.replaceChildren(); return; }
+  const head = document.createElement('tr');
+  for (const h of ['Team', 'Tempo', 'Stopps', 'Ausfälle', 'Test']) {
+    const th = document.createElement('th');
+    th.textContent = h;
+    head.append(th);
+  }
+  const thead = document.createElement('thead');
+  thead.append(head);
+  const body = document.createElement('tbody');
+  for (const { team, trainer: t } of league.teams) {
+    const last = t.history.at(-1);
+    const test = t.tests.at(-1);
+    const tr = document.createElement('tr');
+    const name = document.createElement('td');
+    const wrap = document.createElement('span');
+    wrap.className = 'name';
+    wrap.append(teamBadge(team), document.createTextNode(team.name));
+    name.append(wrap);
+    const cells = last
+      ? [`${Math.round(last.best * 3.6)} km/h`, fmt1(last.stops), `${last.retired} / 3`, test ? `${test.passed} / 20` : '–']
+      : ['–', '–', '–', '–'];
+    tr.append(name, ...cells.map((text) => { const td = document.createElement('td'); td.textContent = text; return td; }));
+    body.append(tr);
+  }
+  table.replaceChildren(thead, body);
+}
+
 function reset() {
+  if (mode === 'teams') {
+    // The league starts over with the choice of how to begin.
+    override?.stop();
+    raceView.abort();
+    league = null;
+    trainer = null;
+    clearState(MODES.teams.key);
+    refresh();
+    document.dispatchEvent(new CustomEvent('rennlabor:league'));
+    return;
+  }
   if (mode === 'ausdauer') {
     // Endurance starts over with the choice of how to begin; the seed is read when choosing.
     override?.stop();
@@ -314,14 +448,15 @@ function reset() {
 }
 
 function showView() {
-  const view = window.location.hash === '#zeichnen' ? 'zeichnen' : 'training';
-  $('view-training').hidden = view !== 'training';
-  $('view-zeichnen').hidden = view !== 'zeichnen';
-  for (const name of ['training', 'zeichnen']) {
+  const views = ['training', 'rennen', 'zeichnen'];
+  const asked = window.location.hash.slice(1);
+  const view = views.includes(asked) ? asked : 'training';
+  for (const name of views) {
+    $(`view-${name}`).hidden = name !== view;
     if (name === view) $(`tab-${name}`).setAttribute('aria-current', 'page');
     else $(`tab-${name}`).removeAttribute('aria-current');
   }
-  if (view === 'zeichnen') {
+  if (view !== 'training') {
     setRunning(false);
     override?.stop();
   }
@@ -338,8 +473,8 @@ $('btn-start').addEventListener('click', () => {
 });
 for (const s of ['1', '4', '16', 'max']) $(`speed-${s}`).addEventListener('click', () => setSpeed(s));
 for (const name of Object.keys(MODES)) $(`mode-${name}`).addEventListener('click', () => setMode(name));
-$('btn-from-drivers').addEventListener('click', () => startEndurance(true));
-$('btn-from-zero').addEventListener('click', () => startEndurance(false));
+$('btn-from-drivers').addEventListener('click', () => (mode === 'teams' ? startLeague(true) : startEndurance(true)));
+$('btn-from-zero').addEventListener('click', () => (mode === 'teams' ? startLeague(false) : startEndurance(false)));
 $('btn-reset').addEventListener('click', reset);
 $('seed').addEventListener('input', () => { seedTyped = true; $('seed-hint').hidden = true; });
 $('mut-rate').addEventListener('input', (e) => { if (trainer) trainer.evo.rate = Number(e.target.value); syncInputs(); });
@@ -359,6 +494,7 @@ initProbe({
   release: () => { override = null; dirty = true; },
 });
 initDrawMode({ getTheme, getChampion, getSpeed: () => speed });
+const raceView = initRaceView({ getTheme, getLeague: () => league });
 
 refresh();
 showView();

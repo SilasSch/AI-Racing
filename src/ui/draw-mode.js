@@ -8,6 +8,13 @@ const AREA = { minX: 0, minY: 0, maxX: 700, maxY: 450 }; // metres shown on the 
 const DRIVE_SPEED = '4';
 const MIN_STEP = 2; // metres between recorded stroke points
 
+let drawnTrack = null;
+
+/** The track the user drew last, if it is valid. The race view can use it. */
+export function getDrawnTrack() {
+  return drawnTrack;
+}
+
 export function initDrawMode({ getTheme, getChampion }) {
   const $ = (id) => document.getElementById(id);
   const canvas = $('cv-draw');
@@ -64,10 +71,12 @@ export function initDrawMode({ getTheme, getChampion }) {
     const outcome = trackFromStroke(stroke, halfWidth());
     if (outcome.ok) {
       track = outcome.track;
+      drawnTrack = track;
       view.setTrack(track);
       message.textContent = hint();
     } else {
       track = null;
+      drawnTrack = null;
       view.setTrack(null);
       message.textContent = REASON_TEXT[outcome.reason] ?? 'Diese Strecke kann das Auto nicht fahren.';
     }
@@ -78,6 +87,7 @@ export function initDrawMode({ getTheme, getChampion }) {
   function clear() {
     stroke = [];
     track = null;
+    drawnTrack = null;
     world = null;
     result.hidden = true;
     view.setTrack(null);
@@ -101,6 +111,7 @@ export function initDrawMode({ getTheme, getChampion }) {
     try { canvas.setPointerCapture(pointer); } catch { /* capture is a convenience */ }
     stroke = [pointAt(event)];
     track = null;
+    drawnTrack = null;
     world = null;
     result.hidden = true;
     view.setTrack(null);

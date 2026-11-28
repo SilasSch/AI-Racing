@@ -90,6 +90,39 @@ export function createTrackView(canvas, getTheme) {
       return { x: (px * ratio - view.ox) / view.scale, y: (py * ratio - view.oy) / view.scale };
     },
     toScreen(x, y) { return { x: sx(x), y: sy(y) }; },
+    /**
+     * Draws the track and one marker per entry: a car in its team colour with its letter.
+     * @param {{state:{x:number,y:number,heading:number}, pit:boolean, out:boolean, colour:string, letter:string}[]} markers
+     */
+    drawMarkers(markers) {
+      if (fitCanvas(canvas)) { layout(); paintBuffer(); }
+      ctx.drawImage(buffer, 0, 0);
+      if (!track) return;
+      const theme = getTheme();
+      const ratio = canvas.width / Math.max(1, canvas.clientWidth);
+      const size = Math.max(4.5 * ratio, 3 * view.scale);
+      const start = track.start;
+      const side = track.halfWidth + 6;
+      markers.forEach((m, i) => {
+        const at = m.pit
+          ? { x: start.x + Math.sin(start.heading) * side - Math.cos(start.heading) * i * 5, y: start.y - Math.cos(start.heading) * side - Math.sin(start.heading) * i * 5, heading: start.heading }
+          : m.state;
+        // 'ink' teams are drawn light: the road is dark in both themes
+        const colour = m.colour === 'ink' ? theme.car : theme[m.colour];
+        ctx.globalAlpha = m.out ? 0.45 : 1;
+        drawCar(at, colour, size);
+        const x = sx(at.x), y = sy(at.y) - size * 1.9;
+        ctx.font = `700 ${11 * ratio}px "Barlow Semi Condensed", system-ui, sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.lineWidth = 3 * ratio;
+        ctx.strokeStyle = theme.asphalt;
+        ctx.strokeText(m.letter, x, y);
+        ctx.fillStyle = theme.car;
+        ctx.fillText(m.letter, x, y);
+        ctx.globalAlpha = 1;
+      });
+    },
     get context() { return ctx; },
     get scale() { return view.scale; },
     /**
