@@ -15,8 +15,8 @@ export const TEAMS = [
   {
     id: 'prototyp', name: 'Prototyp', letter: 'P', colour: 'series-1',
     blurb: 'Viel Leistung und Haftung, durstig, die Reifen verschleißen schnell.',
-    spec: { ...CAR, power: 420000, grip: 1.5 },
-    endurance: { ...ENDURANCE, burn: ENDURANCE.burn * 1.5, wearBase: ENDURANCE.wearBase * 1.5, wearLoad: ENDURANCE.wearLoad * 1.5 },
+    spec: { ...CAR, power: 420000, grip: 1.6 },
+    endurance: { ...ENDURANCE, burn: ENDURANCE.burn * 1.3, wearBase: ENDURANCE.wearBase * 1.5, wearLoad: ENDURANCE.wearLoad * 1.5 },
     hidden: [16, 16],
   },
   {
@@ -30,7 +30,7 @@ export const TEAMS = [
     id: 'leichtbau', name: 'Leichtbau', letter: 'L', colour: 'series-3',
     blurb: 'Leicht, viel Haftung, aber ein kleiner Tank.',
     spec: { ...CAR, power: 280000, mass: 850, grip: 1.55 },
-    endurance: { ...ENDURANCE, tank: 70 },
+    endurance: { ...ENDURANCE, tank: 80 },
     hidden: [16, 16],
   },
   {

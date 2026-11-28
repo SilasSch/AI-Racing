@@ -112,7 +112,6 @@ function enterPit(world, car) {
   const duration = pitDuration(car.cond, car.decision, rules);
   car.pit = { left: duration, fuel: car.decision.fuelTarget * rules.endurance.tank, tyres: car.decision.tyres };
   car.stops++;
-  car.pitTime += duration;
   car.stints[car.stints.length - 1].end = car.time;
   parkAtStart(world, car, 0);
 }
@@ -147,6 +146,7 @@ function stepEndurance(world) {
       car.steps++;
       car.time = car.steps * DT;
       car.pit.left -= DT;
+      car.pitTime += DT; // counted as it passes, so a stop cut off by the end counts only what was stood
       if (car.steps >= world.maxSteps) end(car, 'zeit');
       else if (car.pit.left <= 0) leavePit(world, car);
       if (car.alive) alive++;

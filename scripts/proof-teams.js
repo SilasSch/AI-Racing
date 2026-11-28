@@ -49,7 +49,7 @@ if (process.send) {
       }
       race.entries.forEach((entry, i) => {
         const driven = bars[i].stints.reduce((sum, s) => sum + (s.end - s.start), 0);
-        if (Math.abs(driven + entry.car.pitTime - entry.car.time) > 25) problems.push(`Strecke ${index}, ${entry.team.id}: Stints ${driven.toFixed(0)} s + Box ${entry.car.pitTime.toFixed(0)} s passen nicht zur Zeit ${entry.car.time.toFixed(0)} s`);
+        if (Math.abs(driven + entry.car.pitTime - entry.car.time) > 1) problems.push(`Strecke ${index}, ${entry.team.id}: Stints ${driven.toFixed(0)} s + Box ${entry.car.pitTime.toFixed(0)} s passen nicht zur Zeit ${entry.car.time.toFixed(0)} s`);
         if (bars[i].stops.length !== entry.car.stops) problems.push(`Strecke ${index}, ${entry.team.id}: Stopps im Diagramm ungleich Stopps des Autos`);
       });
       if (rows.every((r) => r.status === 'ziel')) allFinished++;
