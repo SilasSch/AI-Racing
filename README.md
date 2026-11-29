@@ -1,7 +1,7 @@
 # KI-Rennlabor
 
 Kleine neuronale Netze lernen per Evolution Autofahren, live im Browser.
-Sie sehen nur neun Abstände zur Wand, ihr Tempo, ihr seitliches Rutschen und ihren Lenkwinkel,
+Sie sehen nur neun Abstände zur Wand, ihr Tempo, ihr seitliches Rutschen, ihren Lenkwinkel und die Zeit bis zur Wand voraus,
 und sie müssen das Gelernte auf Strecken übertragen, die im Training nie vorkommen.
 
 Drei Modi sind fertig:
@@ -47,11 +47,16 @@ npm run proof:ausdauer
 npm run proof:teams
 ```
 
+```bash
+npm run proof:fahrer
+```
+
 - `npm test`: Tests des Simulationskerns (Node, ohne Browser).
 - `npm run smoke`: bedient die Seite in einem echten Browser (Playwright muss vorhanden sein).
 - `npm run proof`: Lernnachweis „Fahren lernen“ über 10 Startwerte, dauert einige Minuten.
 - `npm run proof:ausdauer`: Nachweis „Ausdauer“ über 6 Startwerte samt Vergleich mit festen Strategien, dauert etwa 10 Minuten.
 - `npm run proof:teams`: Liga aus vier Teams über 3 Startwerte, danach je 6 Rennen; dauert etwa 20 Minuten.
+- `npm run proof:fahrer`: Fahrerqualität nach 400 Generationen auf 40 Kontrollstrecken, im Vergleich zu einem perfekten Fahrer; dauert etwa 5 Minuten.
 - `npm run bench`: misst die Rechenzeit pro Generation.
 
 ## Aufbau
@@ -73,3 +78,4 @@ npm run proof:teams
 - [Nachweis Stufe 2](docs/stufe-2-nachweis.md)
 - [Plan Stufe 3](docs/superpowers/plans/2026-11-28-stufe-3-teams.md)
 - [Nachweis Stufe 3](docs/stufe-3-nachweis.md)
+- [Fahrer verbessern](docs/fahrer-nachweis.md)

@@ -174,6 +174,10 @@ Nur Größen, die ein Auto selbst messen könnte:
 
 Stufe 1: 12 Eingaben → 16 → 16 → 2. Feedforward, `tanh`, kein Gedächtnis.
 
+> Stand nach „Fahrer verbessern“: ein 13. Eingang, die Zeit bis zur Wand geradeaus beim
+> aktuellen Tempo (aus Strahl und Tempo berechnet, bis 4 s). Ab Stufe 2 also 16 Eingänge.
+> Einzelheiten in `docs/fahrer-nachweis.md`.
+
 ### 6.5 Wandkontakt
 
 - **Stufe 1:** Wandkontakt beendet den Lauf dieses Autos. Die bis dahin gefahrene
@@ -193,6 +197,8 @@ Stufe 1: 12 Eingaben → 16 → 16 → 2. Feedforward, `tanh`, kein Gedächtnis.
   Strecken**; alle Genome derselben Generation bekommen dieselben Strecken. Fitness
   ist der **Mittelwert der gefahrenen Distanz in fester Zeit**. Das belohnt Tempo
   und bestraft Crashs, ohne weitere Bonus-Terme.
+  (Stand nach „Fahrer verbessern“: Eine Fahrt, die an der Wand endet, zählt für die Auswahl nur
+  die halbe Distanz. Angezeigt wird weiter die Distanz selbst.)
 - **Nächste Generation:** die wenigen Besten unverändert übernehmen, der Rest durch
   Auswahl (Turnier), Mischen zweier Eltern und kleine Zufallsänderungen der
   Gewichte. Mutationsstärke und -rate sind als Regler sichtbar.
