@@ -193,6 +193,13 @@ async function waitGen(page, min, ms) {
       noErrors();
     });
 
+    await check('Fahren lernen zeigt, wie nah der Fahrer an einem perfekten Fahrer ist', async () => {
+      const ref = (await page.textContent('#stat-ref')).trim();
+      if (!/^Tempo \d+ % der Referenz$/.test(ref)) throw new Error(`Kachel: ${ref}`);
+      if (!/perfekter Fahrer/.test(await page.textContent('#chart'))) throw new Error('Referenzlinie fehlt in der Lernkurve');
+      noErrors();
+    });
+
     const drawOn = async (points) => {
       const box = await page.locator('#cv-draw').boundingBox();
       const at = (p) => [box.x + p[0] * box.width, box.y + p[1] * box.height];

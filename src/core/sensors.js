@@ -2,6 +2,7 @@
 import { castRay } from './track.js';
 
 const RAD = Math.PI / 180;
+const TTC_SECONDS = 4; // time to the wall is reported up to this many seconds
 
 /**
  * Fills `out` with one value per channel of `rules.channels`, each in [-1, 1].
@@ -27,6 +28,11 @@ export function sense(track, car, rules, spec, out, cond, factors) {
       case 'steer':
         out[i] = car.steer / spec.maxSteer;
         break;
+      case 'ttc': {
+        const ahead = castRay(track, car.x, car.y, car.heading, rules.rayRange);
+        out[i] = Math.min(1, ahead / (car.vx > 1 ? car.vx : 1) / TTC_SECONDS);
+        break;
+      }
       case 'grip':
         out[i] = factors ? factors.grip : 1;
         break;
