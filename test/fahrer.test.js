@@ -1,5 +1,5 @@
-// The driver upgrade: a time-to-wall input, a crash penalty in the fitness,
-// migration of states saved before, and a reference for how fast a perfect driver would be.
+// The driver upgrade: a time-to-wall input, migration of states saved before,
+// and a reference for how fast a perfect driver would be.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { RULES_FAHREN, RULES_AUSDAUER } from '../src/core/rules.js';
@@ -10,7 +10,7 @@ import { createWorld, runToEnd } from '../src/core/world.js';
 import { generateTrack } from '../src/core/generator.js';
 import { forward, createScratch, genomeLength } from '../src/core/net.js';
 import { createRng } from '../src/core/rng.js';
-import { createTrainer, runGeneration, beginGeneration, serialize, restoreTrainer, runFitness, trainingTrackSeed, testTracks } from '../src/core/trainer.js';
+import { createTrainer, runGeneration, beginGeneration, serialize, restoreTrainer, trainingTrackSeed, testTracks } from '../src/core/trainer.js';
 import { idealProfile, idealLapSpeed, idealTimedDistance, idealStandingLap, testReference } from '../src/core/reference.js';
 import { TEAMS, teamRules } from '../src/core/teams.js';
 import { kreis, near } from './helpers.js';
@@ -38,32 +38,23 @@ test('ttc: Abstand zur Wand voraus geteilt durch Tempo, bis 4 s, als Anteil', ()
   assert.equal(out[12], 1);
 });
 
-test('Unfallstrafe: eine Fahrt, die an der Wand endet, zählt halb', () => {
-  assert.equal(RULES_FAHREN.crashFactor, 0.5);
-  assert.equal(runFitness({ progress: 800, endReason: 'zeit' }, RULES_FAHREN), 800);
-  assert.equal(runFitness({ progress: 800, endReason: 'wand' }, RULES_FAHREN), 400);
-  assert.equal(runFitness({ progress: 800, endReason: 'stillstand' }, RULES_FAHREN), 800);
-  assert.equal(runFitness({ progress: -30, endReason: 'wand' }, RULES_FAHREN), 0);
-  // endurance has no fatal walls; its retirements are judged by distance alone
-  assert.equal(runFitness({ progress: 800, endReason: 'schaden' }, RULES_AUSDAUER), 800);
-});
-
-test('Auswahl nach Strafe, Anzeige nach echtem Tempo', () => {
+test('keine Unfallstrafe: gemessen brachte sie nichts, ausgewählt wird nach gefahrener Distanz', () => {
+  assert.equal('crashFactor' in RULES_FAHREN, false);
   const t = createTrainer({ seed: 3, evo: { popSize: 12 } });
   const before = t.genomes.map((g) => Float32Array.from(g));
   const stats = runGeneration(t);
-  const raw = new Array(12).fill(0), fit = new Array(12).fill(0);
+  const raw = new Array(12).fill(0);
   for (let k = 0; k < 3; k++) {
     const track = generateTrack(trainingTrackSeed(t.trackSeed, 0, k), 0);
     const w = createWorld(track, t.rules, t.spec, t.sizes, before, { seconds: 45 });
     runToEnd(w);
-    w.cars.forEach((car, i) => { raw[i] += Math.max(0, car.progress); fit[i] += runFitness(car, t.rules); });
+    w.cars.forEach((car, i) => { raw[i] += Math.max(0, car.progress); });
   }
   let best = 0;
-  for (let i = 1; i < 12; i++) if (fit[i] > fit[best]) best = i;
+  for (let i = 1; i < 12; i++) if (raw[i] > raw[best]) best = i;
   assert.deepEqual(Array.from(t.champion), Array.from(before[best]));
   near(stats.best * 45, raw[best] / 3, 1e-6);
-  near(stats.mean * 45, raw.reduce((a, b) => a + b) / 12 / 3, 1e-6);
+  near(stats.mean * 45, raw.reduce((x, y) => x + y) / 12 / 3, 1e-6);
 });
 
 /** A trainer as it was saved before the time-to-wall input existed. */

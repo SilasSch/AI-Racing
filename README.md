@@ -56,7 +56,7 @@ npm run proof:fahrer
 - `npm run proof`: Lernnachweis „Fahren lernen“ über 10 Startwerte, dauert einige Minuten.
 - `npm run proof:ausdauer`: Nachweis „Ausdauer“ über 6 Startwerte samt Vergleich mit festen Strategien, dauert etwa 10 Minuten.
 - `npm run proof:teams`: Liga aus vier Teams über 3 Startwerte, danach je 6 Rennen; dauert etwa 20 Minuten.
-- `npm run proof:fahrer`: Fahrerqualität nach 400 Generationen auf 40 Kontrollstrecken, im Vergleich zu einem perfekten Fahrer; dauert etwa 5 Minuten.
+- `npm run proof:fahrer`: Fahrerqualität nach 150 Generationen über 8 Startwerte auf 40 Kontrollstrecken, im Vergleich zu einem perfekten Fahrer; dauert etwa 5 Minuten.
 - `npm run bench`: misst die Rechenzeit pro Generation.
 
 ## Aufbau

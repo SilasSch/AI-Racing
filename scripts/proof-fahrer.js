@@ -2,7 +2,7 @@
 // the car with the best test result on 40 control tracks that neither training nor selection
 // ever sees. Reports laps completed, lap speed, and the speed in % of a perfect driver on the
 // centerline with the same car, also from a standing start (src/core/reference.js).
-// usage: node scripts/proof-fahrer.js [--seeds 4] [--first 5] [--gens 400]
+// usage: node scripts/proof-fahrer.js [--seeds 8] [--first 9] [--gens 150]
 import { fork } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import os from 'node:os';
@@ -39,7 +39,7 @@ if (process.send) {
     process.exit(0);
   });
 } else {
-  const seeds = arg('seeds', 4), first = arg('first', 5), gens = arg('gens', 400);
+  const seeds = arg('seeds', 8), first = arg('first', 9), gens = arg('gens', 150);
   const queue = Array.from({ length: seeds }, (_, i) => first + i);
   const results = [];
   const workers = Math.max(1, Math.min(os.availableParallelism?.() ?? 2, seeds));

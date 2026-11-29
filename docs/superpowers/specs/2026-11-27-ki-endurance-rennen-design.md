@@ -197,8 +197,6 @@ Stufe 1: 12 Eingaben → 16 → 16 → 2. Feedforward, `tanh`, kein Gedächtnis.
   Strecken**; alle Genome derselben Generation bekommen dieselben Strecken. Fitness
   ist der **Mittelwert der gefahrenen Distanz in fester Zeit**. Das belohnt Tempo
   und bestraft Crashs, ohne weitere Bonus-Terme.
-  (Stand nach „Fahrer verbessern“: Eine Fahrt, die an der Wand endet, zählt für die Auswahl nur
-  die halbe Distanz. Angezeigt wird weiter die Distanz selbst.)
 - **Nächste Generation:** die wenigen Besten unverändert übernehmen, der Rest durch
   Auswahl (Turnier), Mischen zweier Eltern und kleine Zufallsänderungen der
   Gewichte. Mutationsstärke und -rate sind als Regler sichtbar.

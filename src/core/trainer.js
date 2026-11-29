@@ -88,7 +88,6 @@ function resetAccumulators(trainer) {
   const count = trainer.genomes.length;
   trainer.trackIndex = 0;
   trainer.distance = new Float64Array(count);
-  trainer.fitness = new Float64Array(count);
   trainer.cleanRuns = new Uint8Array(count);
   if (trainer.rules.endurance) {
     trainer.stops = new Float64Array(count);
@@ -244,21 +243,11 @@ export function createTrainer(opts = {}) {
   return trainer;
 }
 
-/**
- * What a run is worth for selection: its distance, and half of it if it ended at the wall
- * (rules.crashFactor). Statistics and the learning curve show the distance itself.
- */
-export function runFitness(car, rules) {
-  if (!(car.progress > 0)) return 0;
-  return car.endReason === 'wand' ? car.progress * (rules.crashFactor ?? 1) : car.progress;
-}
-
 function finishTrack(trainer) {
   const cars = trainer.world.cars;
   for (let i = 0; i < cars.length; i++) {
     const car = cars[i];
     if (car.progress > 0) trainer.distance[i] += car.progress;
-    trainer.fitness[i] += runFitness(car, trainer.rules);
     if (trainer.rules.clean(car, trainer.world.track)) trainer.cleanRuns[i]++;
     if (trainer.stops) {
       trainer.stops[i] += car.stops;
@@ -276,8 +265,8 @@ function finishGeneration(trainer) {
   const fitness = new Array(count);
   let best = 0, sum = 0;
   for (let i = 0; i < count; i++) {
-    fitness[i] = trainer.fitness[i] / tracks;
-    sum += trainer.distance[i] / tracks;
+    fitness[i] = trainer.distance[i] / tracks;
+    sum += fitness[i];
     if (fitness[i] > fitness[best]) best = i;
   }
   trainer.gen++;
@@ -287,7 +276,7 @@ function finishGeneration(trainer) {
   const hasElite = trainer.gen > 1 && trainer.evo.elites > 0;
   const stats = {
     gen: trainer.gen,
-    best: trainer.distance[best] / tracks / seconds, // average speed of the best car in m/s
+    best: fitness[best] / seconds, // average speed of the best car in m/s
     mean: sum / count / seconds,
     difficulty: trainer.difficulty, // difficulty this generation was driven at
     seconds, // driving time per track in this generation
