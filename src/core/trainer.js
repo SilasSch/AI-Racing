@@ -454,7 +454,8 @@ export function restoreTrainer(data, overrides) {
     if (!isCount(trackSeed)) return null;
     const testOffset = data.testOffset ?? 0;
     if (!isCount(testOffset)) return null;
-    const { sizes, evo, spec } = data;
+    const { evo, spec } = data;
+    const sizes = Array.isArray(data.sizes) ? [...data.sizes] : data.sizes; // a copy: migration changes it
     if (!Array.isArray(sizes) || sizes.length < 2 || !sizes.every((s) => Number.isInteger(s) && s > 0)) return null;
     if (sizes[sizes.length - 1] !== 2) return null;
     // States saved before the time-to-wall input existed have one input less; their

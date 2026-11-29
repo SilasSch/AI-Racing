@@ -127,7 +127,14 @@ function chartOpts() {
   return { endurance: mode !== 'fahren', reference: mode === 'fahren' && trainer ? testReference(trainer) : null };
 }
 
+/** The net canvas describes the net it shows: inputs depend on the mode. */
+function describeNet() {
+  const inputs = (trainer?.sizes ?? [MODES[mode].rules.channels.length])[0];
+  $('cv-net').setAttribute('aria-label', `Neuronales Netz des führenden Autos: ${inputs} Eingaben, zwei Zwischenschichten, 2 Ausgaben`);
+}
+
 function updateStats() {
+  describeNet();
   $('stat-gen').textContent = String(trainer ? trainer.gen : 0);
   const level = Math.round((trainer ? trainer.difficulty : 0) * 10);
   $('stat-diff').textContent = String(level);
@@ -217,7 +224,8 @@ function draw() {
   if (!trainer) {
     if (trackView.track !== null) trackView.setTrack(null);
     trackView.draw(null, -1);
-    netView.draw(MODES[mode].rules === RULES_AUSDAUER ? [15, 16, 16, 2] : [12, 16, 16, 2], null, null, null, MODES[mode].rules.channels);
+    const channels = MODES[mode].rules.channels;
+    netView.draw([channels.length, 16, 16, 2], null, null, null, channels);
     $('status').innerHTML = `Wähle unten, womit <strong>${MODES[mode].name}</strong> beginnt.`;
     return;
   }

@@ -1,21 +1,21 @@
 // How good is the driver? Trains "Fahren lernen" for some generations per seed and drives
 // the car with the best test result on 40 control tracks that neither training nor selection
 // ever sees. Reports laps completed, lap speed, and the speed in % of a perfect driver on the
-// centerline with the same car (src/core/reference.js).
+// centerline with the same car, also from a standing start (src/core/reference.js).
 // usage: node scripts/proof-fahrer.js [--seeds 4] [--first 5] [--gens 400]
 import { fork } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import os from 'node:os';
 import { createTrainer, runGeneration, validationTracks } from '../src/core/trainer.js';
 import { createWorld, runToEnd } from '../src/core/world.js';
-import { idealLapSpeed } from '../src/core/reference.js';
+import { idealStandingLap } from '../src/core/reference.js';
 
 const arg = (name, fallback) => {
   const i = process.argv.indexOf(`--${name}`);
   return i > 0 ? Number(process.argv[i + 1]) : fallback;
 };
-// 40 control tracks spread over all difficulties
-const control = () => validationTracks().filter((_, i) => i % 5 !== 2 && i % 5 !== 4).slice(0, 40);
+// 40 control tracks spread over all difficulties (indices 0 to 97 of the 100)
+const control = () => validationTracks().filter((_, k) => k % 3 !== 2).filter((_, i) => i % 5 !== 2 && i % 5 !== 4).slice(0, 40);
 
 if (process.send) {
   process.on('message', ({ seed, gens }) => {
@@ -32,7 +32,7 @@ if (process.send) {
       const v = track.length / car.time;
       laps++;
       speed += v;
-      ideal += idealLapSpeed(track, t.spec);
+      ideal += track.length / idealStandingLap(track, t.spec); // like the learned car: from a standstill
       score += v;
     }
     process.send({ seed, laps, kmh: laps ? (speed / laps) * 3.6 : 0, share: laps ? speed / ideal : 0, score: (score / 40) * 3.6, gen: t.proven?.gen ?? t.gen, seconds: (Date.now() - t0) / 1000 });

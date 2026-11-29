@@ -298,6 +298,8 @@ async function waitGen(page, min, ms) {
       if (await visible(p2, '#speed-16')) throw new Error('16x im Modus Fahren sichtbar');
       await p2.click('#mode-ausdauer');
       await p2.waitForSelector('#start-choice', { state: 'visible' });
+      const netLabel = await p2.getAttribute('#cv-net', 'aria-label');
+      if (!/16 Eingaben/.test(netLabel)) throw new Error(`Netz-Beschreibung: ${netLabel}`);
       if (!(await p2.isDisabled('#btn-from-drivers'))) throw new Error('Fahrer-Knopf aktiv');
       const why = await p2.textContent('#start-choice');
       if (!/20 Generationen/.test(why)) throw new Error(`keine Begründung: ${why}`);

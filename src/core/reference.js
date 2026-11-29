@@ -59,6 +59,20 @@ export function idealTimedDistance(track, spec, seconds) {
   return distance;
 }
 
+/** Seconds a perfect driver needs for one lap from a standing start at the start line. */
+export function idealStandingLap(track, spec) {
+  let lo = 0, hi = 1;
+  while (idealTimedDistance(track, spec, hi) < track.length) {
+    hi *= 2;
+    if (hi > 1e5) return Infinity; // a car that cannot move
+  }
+  for (let k = 0; k < 50; k++) {
+    const mid = (lo + hi) / 2;
+    if (idealTimedDistance(track, spec, mid) >= track.length) hi = mid; else lo = mid;
+  }
+  return hi;
+}
+
 const cache = new WeakMap();
 
 /**

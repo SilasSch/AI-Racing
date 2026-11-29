@@ -65,7 +65,7 @@ export function createChart(svg, tip, table) {
     if (reference) {
       const y = yA(reference * KMH);
       line(x0, y, x1, y, 'goal');
-      text(x1, y - 6, `perfekter Fahrer auf der Mittellinie: ${fmt(reference * KMH)} km/h`, '', 'end');
+      text(x1, y - 6, `perfekter Fahrer ${fmt(reference * KMH)} km/h`, '', 'end');
     }
     // panel B
     text(x0, topB - 8, endurance ? 'Boxenstopps je Rennen, bestes Auto (Ring: mindestens ein Ausfall)' : 'Unbekannte Strecken geschafft, von 20', 'title');

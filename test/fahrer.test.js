@@ -11,7 +11,7 @@ import { generateTrack } from '../src/core/generator.js';
 import { forward, createScratch, genomeLength } from '../src/core/net.js';
 import { createRng } from '../src/core/rng.js';
 import { createTrainer, runGeneration, beginGeneration, serialize, restoreTrainer, runFitness, trainingTrackSeed, testTracks } from '../src/core/trainer.js';
-import { idealProfile, idealLapSpeed, idealTimedDistance, testReference } from '../src/core/reference.js';
+import { idealProfile, idealLapSpeed, idealTimedDistance, idealStandingLap, testReference } from '../src/core/reference.js';
 import { TEAMS, teamRules } from '../src/core/teams.js';
 import { kreis, near } from './helpers.js';
 
@@ -152,4 +152,20 @@ test('Referenz für die Teststrecken: gleiches Maß wie das Testergebnis, nur im
   near(ref, expected, 1e-9);
   assert.equal(testReference(t), ref); // cached
   assert.equal(testReference(createTrainer({ seed: 1, rules: RULES_AUSDAUER, evo: { popSize: 4 } })), null);
+});
+
+test('restoreTrainer verändert die übergebenen Daten nicht: zweimal laden geht', () => {
+  const { data } = oldState(RULES_FAHREN);
+  const sizes = [...data.sizes];
+  assert.ok(restoreTrainer(data));
+  assert.deepEqual(data.sizes, sizes);
+  assert.ok(restoreTrainer(data));
+});
+
+test('stehender Start: eine Runde des perfekten Fahrers dauert länger als eine fliegende', () => {
+  const g = 9.81, limit = Math.sqrt(CAR.grip * g * 100);
+  const flying = circle.length / limit;
+  const standing = idealStandingLap(circle, CAR);
+  assert.ok(standing > flying && standing < flying + 4, `${standing} gegen ${flying}`);
+  near(idealTimedDistance(circle, CAR, standing), circle.length, 0.5);
 });
