@@ -3,6 +3,9 @@
 
 export const CAR_RADIUS = 1.5; // metres
 export const RESTITUTION = 0.3; // share of the closing speed that bounces back
+// A touch ends only once the cars are this far apart (metres). A car that keeps pushing
+// against another bounces off by a few centimetres and meets it again: still the same touch.
+export const CONTACT_GAP = 0.5;
 export const PIT_EXIT_BEFORE = 60; // metres before the line a coming car holds the pit exit
 export const PIT_EXIT_AFTER = 10; // metres after the line
 export const PASS_WINDOW = 50; // metres: only cars this close can pass each other
@@ -69,10 +72,12 @@ export function speedAlong(other, heading) {
 /**
  * Resolves touching cars: pushes each touching pair apart by inverse mass, lets them bounce
  * off each other (momentum is kept) and gives both damage by how hard they met. A touch is
- * counted once, when it begins. `touching[i * n + j]` remembers touching pairs by car id.
+ * counted once, when it begins; it lasts until the cars are CONTACT_GAP apart.
+ * `touching[i * n + j]` remembers touching pairs by car id.
  * @param {object[]} cars the cars on the track (alive, not in the pit)
+ * @param {number[]} [impacts] if given, the closing speed (m/s) of every new touch is added
  */
-export function resolveContacts(cars, touching, n) {
+export function resolveContacts(cars, touching, n, impacts) {
   const reach = 2 * CAR_RADIUS;
   for (let p = 0; p < cars.length; p++) {
     const a = cars[p];
@@ -81,7 +86,11 @@ export function resolveContacts(cars, touching, n) {
       const key = Math.min(a.id, b.id) * n + Math.max(a.id, b.id);
       const dx = b.state.x - a.state.x, dy = b.state.y - a.state.y;
       const d2 = dx * dx + dy * dy;
-      if (d2 >= reach * reach) { touching[key] = 0; continue; }
+      if (d2 >= reach * reach) {
+        const free = reach + CONTACT_GAP;
+        if (d2 > free * free) touching[key] = 0;
+        continue;
+      }
       const dist = Math.sqrt(d2);
       let nx, ny;
       if (dist < 1e-6) { // on top of each other: part them sideways to a's heading
@@ -108,7 +117,11 @@ export function resolveContacts(cars, touching, n) {
         damage(a, -closing, fresh);
         damage(b, -closing, fresh);
       }
-      if (fresh) { a.contacts++; b.contacts++; }
+      if (fresh) {
+        a.contacts++;
+        b.contacts++;
+        if (impacts) impacts.push(closing < 0 ? -closing : 0);
+      }
       touching[key] = 1;
     }
   }

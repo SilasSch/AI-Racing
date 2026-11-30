@@ -307,7 +307,7 @@ function stepTraffic(world) {
     car.command[1] = out[1];
   }
   for (const car of active) move(world, car, car.command[0], car.command[1]);
-  resolveContacts(active, world.traffic.touching, cars.length);
+  resolveContacts(active, world.traffic.touching, cars.length, world.traffic.impacts);
   // A car pushed into the wall by another one meets the wall now.
   for (const car of active) {
     if (!car.pushed) continue;

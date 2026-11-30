@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CAR_RADIUS, RESTITUTION, resolveContacts } from '../src/core/traffic.js';
+import { CAR_RADIUS, CONTACT_GAP, RESTITUTION, resolveContacts } from '../src/core/traffic.js';
 import { createTrafficWorld, stepWorld } from '../src/core/world.js';
 import { RULES_AUSDAUER } from '../src/core/rules.js';
 import { ENDURANCE } from '../src/core/endurance.js';
@@ -94,4 +94,38 @@ test('Knäuel aus acht Autos: alles endlich, Schaden höchstens 1, niemand in de
     assert.ok(c.cond.damage >= 0 && c.cond.damage <= 1);
     if (c.alive && !c.pit) assert.ok(wallDistance(big, c.state.x, c.state.y) > 0, 'in der Wand');
   }
+});
+
+test('Aufprall-Protokoll: jede neue Berührung einmal, mit der Annäherung', () => {
+  const { w } = pair(30, 10, 2.5);
+  const impacts = [];
+  resolveContacts(w.cars, w.traffic.touching, 2, impacts);
+  resolveContacts(w.cars, w.traffic.touching, 2, impacts); // still touching: not new
+  assert.equal(impacts.length, 1);
+  near(impacts[0], 20, 1e-9);
+  const { w: v } = pair(10, 10, 2.5);
+  v.traffic.impacts = [];
+  stepWorld(v);
+  assert.equal(v.traffic.impacts.length, v.cars[0].contacts);
+});
+
+test('Auffahren mit Gas: kurzes Abprallen und wieder Anliegen ist dieselbe Berührung', () => {
+  assert.equal(CONTACT_GAP, 0.5);
+  const { w, a, b } = pair(12, 10, 2.9);
+  resolveContacts(w.cars, w.traffic.touching, 2);
+  for (let k = 0; k < 20; k++) {
+    b.state.x = a.state.x + 3.3; // bounced off, less than half a metre apart
+    resolveContacts(w.cars, w.traffic.touching, 2);
+    a.state.vx = b.state.vx + 2; // the follower keeps pushing
+    b.state.x = a.state.x + 2.9;
+    resolveContacts(w.cars, w.traffic.touching, 2);
+  }
+  assert.equal(a.contacts, 1);
+  assert.equal(b.contacts, 1);
+  near(a.cond.damage, ENDURANCE.damageBase + ENDURANCE.damagePerSpeed * (2 + 20 * 2), 1e-6);
+  b.state.x = a.state.x + 3.6; // clearly apart
+  resolveContacts(w.cars, w.traffic.touching, 2);
+  b.state.x = a.state.x + 2.9;
+  resolveContacts(w.cars, w.traffic.touching, 2);
+  assert.equal(a.contacts, 2);
 });
