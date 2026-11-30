@@ -59,8 +59,9 @@ export const RULES_AUSDAUER = {
   strategy: { sizes: STRATEGY_SIZES, decideBefore: 80 },
   // seconds: drive-through loss, per kg of fuel, tyre change, repair of full damage
   pit: { base: 14, perKg: 0.06, tyres: 6, perDamage: 20, exitSpeed: 15 },
-  // A clean race: still running at the end, with at least one full lap.
-  clean: (car, track) => car.endReason === 'zeit' && car.progress >= track.length,
+  // A clean race: still running at the end, with at least one full lap from its own place
+  // on the grid (in traffic a car may start behind the line).
+  clean: (car, track) => car.endReason === 'zeit' && car.progress - (car.gridOffset ?? 0) >= track.length,
 };
 
 /** Driving time of a world when nothing else is asked for: the middle of the range. */

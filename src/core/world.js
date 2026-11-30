@@ -7,7 +7,7 @@ import { locate, wallDistance } from './track.js';
 import { genomeLength } from './net.js';
 import { createCondition, carCondition, wearAndBurn, hitWall, pitDuration } from './endurance.js';
 import { strategyInput, decide } from './strategy.js';
-import { nearbyCars, pitExitClear, resolveContacts, trackOvertakes } from './traffic.js';
+import { blockedAhead, nearbyCars, pitExitClear, resolveContacts, trackOvertakes } from './traffic.js';
 
 /** Length of a genome under `rules`: the driver net, plus the strategy net if the rules have one. */
 export function genomeLengthFor(rules, sizes) {
@@ -216,6 +216,8 @@ function move(world, car, steer, throttle) {
   hitWall(car.cond, car.state, world.track, car.rules.carRadius, e);
 }
 
+const WAITING_SPEED = 2; // m/s: slower than this behind another car counts as waiting
+
 /** After moving: progress, the end of the race, the strategy net, laps and the pit. */
 function bookkeep(world, car) {
   const { track, spacing } = world;
@@ -230,6 +232,12 @@ function bookkeep(world, car) {
   car.index = index;
   car.steps++;
   car.time = car.steps * DT;
+  // In traffic a car that waits behind another one is not stuck: its stall clock starts
+  // again for as long as it crawls with the road ahead blocked.
+  if (state.vx < WAITING_SPEED && blockedAhead(car)) {
+    car.stallMark = car.progress;
+    car.stallAt = car.steps + world.stallSteps;
+  }
 
   if (car.cond.fuel <= 0) {
     // An empty tank is the end of the race: no rolling on, no rescue in the pit.

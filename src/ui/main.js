@@ -169,8 +169,11 @@ function describeNet() {
 
 function updateStats() {
   describeNet();
-  $('stat-gen').textContent = String(trainer ? trainer.gen : 0);
-  const level = Math.round((trainer ? trainer.difficulty : 0) * 10);
+  // In team mode the league's numbers: a team loaded from a stage 3 state may already be a
+  // generation ahead and wait.
+  const teams = mode === 'teams' && league;
+  $('stat-gen').textContent = String(teams ? league.gen : trainer ? trainer.gen : 0);
+  const level = Math.round((teams ? league.difficulty : trainer ? trainer.difficulty : 0) * 10);
   $('stat-diff').textContent = String(level);
   const meter = $('diff-meter');
   if (meter.children.length !== 10) meter.replaceChildren(...Array.from({ length: 10 }, () => document.createElement('i')));
@@ -246,7 +249,7 @@ function statusText(world, leader) {
     const place = car ? `Platz <strong>${heatPlace(world, leader)}</strong> von ${world.cars.length}` : 'kein Auto';
     const what = car ? ` · Runde ${car.laps + 1}, ${car.pit ? 'in der Box' : `${kmh} km/h`}` : '';
     const track = `Generation <strong>${league.gen + 1}</strong> · Strecke ${league.trackIndex + 1} von ${trainer.rules.tracksPerGen}`;
-    return `Spitzengruppe · ${track} · Rennzeit ${clock(world.time)} von ${clock(trainer.raceSeconds)} · Team <strong>${TEAMS[teamIndex].name}</strong>: ${place}${what}`;
+    return `Spitzengruppe · ${track} · Rennzeit ${clock(world.time)} von ${clock(world.maxSteps * DT)} · Team <strong>${TEAMS[teamIndex].name}</strong>: ${place}${what}`;
   }
   if (mode !== 'fahren') {
     const lead = car ? ` · Führender: Runde ${car.laps + 1}, ${car.stops} ${car.stops === 1 ? 'Stopp' : 'Stopps'}, ${car.pit ? 'in der Box' : `${kmh} km/h`}` : '';

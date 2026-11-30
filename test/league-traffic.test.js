@@ -72,6 +72,11 @@ test('Training wertet ab dem Startplatz: Reihe 3 hat keinen Nachteil', () => {
   assert.equal(trainer.overtakes[0], 3);
   recordRun(trainer, 1, { ...car, gridOffset: undefined }, track);
   assert.equal(trainer.distance[1], 970);
+  // clean, too, counts from the car's own slot: a full lap from row 3 ends 30 m short of the line
+  recordRun(trainer, 0, { ...car, progress: 875 }, track);
+  assert.equal(trainer.cleanRuns[0], 2);
+  recordRun(trainer, 0, { ...car, progress: 875, gridOffset: undefined }, track);
+  assert.equal(trainer.cleanRuns[0], 2);
   recordRun(trainer, 1, { ...car, progress: -40, gridOffset: -30, endReason: 'schaden' }, track);
   assert.equal(trainer.distance[1], 970, 'rückwärts zählt nichts');
   assert.equal(trainer.retired[1], 1);

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { pitExitClear, trackOvertakes, PASS_MARGIN } from '../src/core/traffic.js';
+import { pitExitClear, trackOvertakes, PASS_MARGIN, BLOCKED_RANGE } from '../src/core/traffic.js';
 import { createTrafficWorld, stepWorld } from '../src/core/world.js';
 import { DT, RULES_AUSDAUER } from '../src/core/rules.js';
 import { STRATEGY_SIZES } from '../src/core/strategy.js';
@@ -153,4 +153,31 @@ test('zwei Autos mit gleichzeitigem Stoppende fahren nacheinander los, nicht auf
   assert.equal(a.pit, null);
   assert.ok(b.pit, 'wartet, bis das erste Auto die Ausfahrt frei gemacht hat');
   assert.equal(a.contacts + b.contacts, 0);
+});
+
+test('Stillstand: wer hinter einem Auto wartet, fällt nicht aus; erst wenn die Fahrbahn frei ist, läuft seine Uhr', () => {
+  assert.equal(BLOCKED_RANGE, 15);
+  // all three stand still: slot 0 at the line, slot 2 right behind it, slot 6 30 m back
+  const w = createTrafficWorld(big, [entry(), entry(), entry()], { seconds: 60, grid: [0, 2, 6] });
+  const [front, behind, far] = w.cars;
+  while (front.alive) stepWorld(w);
+  near(front.time, 4, 1e-9);
+  assert.equal(front.endReason, 'stillstand');
+  assert.equal(behind.alive, true, 'wartet hinter dem Vordermann');
+  assert.equal(far.alive, false, '18,5 m bis zum nächsten Auto: frei, also Stillstand');
+  near(far.time, 4, 1e-9);
+  while (behind.alive) stepWorld(w);
+  near(behind.time, 8, 1e-9);
+  assert.equal(behind.endReason, 'stillstand');
+});
+
+test('Stillstand: wer spät frei wird, bekommt ab da die volle Frist', () => {
+  const w = createTrafficWorld(big, [entry(), entry()], { seconds: 60, grid: [0, 2] });
+  const [front, behind] = w.cars;
+  front.stallAt = Infinity;
+  for (let k = 0; k < 69; k++) stepWorld(w); // 2.3 s: the front car still stands in the way
+  placeAt(front, 200); // now it is gone
+  while (behind.alive && w.steps < 600) stepWorld(w);
+  assert.equal(behind.endReason, 'stillstand');
+  near(behind.time, 2.3 + 4, 2 * DT);
 });

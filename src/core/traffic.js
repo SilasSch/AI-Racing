@@ -10,6 +10,7 @@ export const PIT_EXIT_BEFORE = 60; // metres before the line a coming car holds 
 export const PIT_EXIT_AFTER = 10; // metres after the line
 export const PASS_WINDOW = 50; // metres: only cars this close can pass each other
 export const PASS_MARGIN = 5; // metres one car must be ahead before the order counts
+export const BLOCKED_RANGE = 15; // metres: a car this close straight ahead blocks the road
 
 /**
  * Distance along a ray to the first other car it meets, at most `range`.
@@ -143,6 +144,19 @@ function setVelocity(s, v) {
   const c = Math.cos(s.heading), si = Math.sin(s.heading);
   s.vx = v.x * c + v.y * si;
   s.vy = -v.x * si + v.y * c;
+}
+
+const blockedRay = { d: 0, hit: null };
+
+/**
+ * Whether another car stands in the road straight ahead of `car`, within 15 m. A car that
+ * waits behind another one (on the grid, in a queue) is not stuck; the stall rule spares it.
+ * Uses `car.near`, the cars around it at the start of the step; without traffic: false.
+ */
+export function blockedAhead(car) {
+  if (!car.near || car.near.length === 0) return false;
+  const s = car.state;
+  return rayToCars(s.x, s.y, s.heading, BLOCKED_RANGE, car.near, blockedRay).hit !== null;
 }
 
 /**
