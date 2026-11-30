@@ -137,19 +137,6 @@ function end(car, reason) {
   car.endReason = reason;
 }
 
-/**
- * Laps the fuel lasts: at the last full lap's consumption, or before the first full lap at
- * the consumption so far over the distance driven from the car's own place on the grid.
- * NaN while nothing is known (the car has not moved or burned nothing).
- */
-function lapsOfFuel(world, car) {
-  const fuel = car.cond.fuel;
-  if (car.fuelPerLap > 0) return fuel / car.fuelPerLap;
-  const burned = car.fuelAtLapStart - fuel;
-  const driven = car.progress - (car.gridOffset ?? 0);
-  return burned > 0 && driven > 1 ? fuel / (burned / driven * world.track.length) : NaN;
-}
-
 /** Asks the strategy net. The pace it names applies at once; the pit call applies at the line. */
 function consultStrategy(world, car) {
   const rules = car.rules;
@@ -160,10 +147,10 @@ function consultStrategy(world, car) {
     wear: car.cond.wear,
     damage: car.cond.damage,
     timeLeftShare: left / rules.raceSeconds[1],
-    lapsOfFuel: lapsOfFuel(world, car),
+    lapsOfFuel: car.fuelPerLap > 0 ? car.cond.fuel / car.fuelPerLap : NaN,
     lastLapRatio: car.lastLap / car.bestLap,
   }, car.strategyInput);
-  car.decision = decide(car.genome, car.strategyOffset, car.strategyInput, car.strategyScratch, lapsOfFuel(world, car));
+  car.decision = decide(car.genome, car.strategyOffset, car.strategyInput, car.strategyScratch);
   car.decisions++;
   car.cond.pace = car.decision.pace;
 }

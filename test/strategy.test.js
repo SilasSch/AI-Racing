@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { STRATEGY_SIZES, strategyInput, decide, BOX_LAPS } from '../src/core/strategy.js';
+import { STRATEGY_SIZES, strategyInput, decide } from '../src/core/strategy.js';
 import { forward, createScratch, genomeLength } from '../src/core/net.js';
 
 test('forward mit offset liest das zweite Netz im Genom', () => {
@@ -53,33 +53,14 @@ function fixedStrategy(outputs, offset = 0) {
 test('decide bildet die vier Ausgaben ab', () => {
   const input = new Float32Array(7).fill(0.5);
   const scratch = createScratch(STRATEGY_SIZES);
-  const yes = decide(fixedStrategy([0.5, -0.5, 0.3, 0.8]), 0, input, scratch, 2);
+  const yes = decide(fixedStrategy([0.5, -0.5, 0.3, 0.8]), 0, input, scratch);
   assert.equal(yes.box, true);
   assert.ok(Math.abs(yes.fuelTarget - 0.25) < 1e-6);
   assert.equal(yes.tyres, true);
   assert.ok(Math.abs(yes.pace - 0.9) < 1e-6);
-  const no = decide(fixedStrategy([-0.5, 0.9, -0.3, -0.999], 40), 40, input, scratch, 2);
+  const no = decide(fixedStrategy([-0.5, 0.9, -0.3, -0.999], 40), 40, input, scratch);
   assert.equal(no.box, false);
   assert.equal(no.tyres, false);
   assert.ok(no.pace < 0.01 && no.pace >= 0);
   assert.ok(no.fuelTarget > 0.9 && no.fuelTarget <= 1);
-});
-
-test('Box-Entscheidung: an die Box, wenn der Sprit für weniger Runden reicht als die gelernte Schwelle', () => {
-  assert.deepEqual(BOX_LAPS, { scale: 3.5, offset: 2.5 });
-  const input = new Float32Array(7).fill(0.5);
-  const scratch = createScratch(STRATEGY_SIZES);
-  const net = fixedStrategy([0.5, 0, 0, 0]); // threshold 3.5 * 0.5 + 2.5 = 4.25 laps
-  const at = (laps) => decide(net, 0, input, scratch, laps);
-  assert.ok(Math.abs(at(1).boxBelow - 4.25) < 1e-6);
-  assert.equal(at(4.2).box, true);
-  assert.equal(at(4.3).box, false);
-  assert.equal(at(NaN).box, false, 'ohne Schätzung des Verbrauchs: draußen bleiben');
-  // far down the output: never for fuel, however little is left
-  const never = fixedStrategy([-0.9, 0, 0, 0]);
-  assert.ok(decide(never, 0, input, scratch, 0.01).boxBelow < 0);
-  assert.equal(decide(never, 0, input, scratch, 0.01).box, false);
-  // the default of an untrained net (output 0) sits at 2.5 laps
-  assert.equal(decide(fixedStrategy([0, 0, 0, 0]), 0, input, scratch, 2.4).box, true);
-  assert.equal(decide(fixedStrategy([0, 0, 0, 0]), 0, input, scratch, 2.6).box, false);
 });

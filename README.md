@@ -9,8 +9,7 @@ Drei Modi sind fertig:
 
 - **Fahren lernen:** Zufallsnetze lernen, eine Strecke zu fahren. Wandkontakt beendet die Fahrt.
 - **Ausdauer:** Reifen verschleißen, Sprit wird verbraucht und wiegt, Wandkontakt macht Schaden.
-  Ein zweites kleines Netz legt einmal pro Runde fest, ab wie wenig Sprit (in Runden) es an die Box
-  geht, wie viel getankt wird, ob neue Reifen kommen und welches Tempo gilt.
+  Ein zweites kleines Netz entscheidet einmal pro Runde über Box, Tankmenge, Reifen und Tempo.
   Diese Strategie wird gelernt, es gibt keine programmierte Boxenregel.
 
 - **Teams:** Vier Teams mit verschiedenen Autos (und eines mit größerem Netz) trainieren im

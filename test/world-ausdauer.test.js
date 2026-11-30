@@ -289,19 +289,3 @@ test('Standzeit zählt nur, was wirklich gestanden wurde; Stints und Standzeit e
   const driven = f.stints.reduce((sum, s) => sum + ((s.end ?? f.time) - s.start), 0);
   near(driven + f.pitTime, f.time, DT * (f.stops + 2));
 });
-
-test('erste Entscheidung: Verbrauch geschätzt aus der bisherigen Strecke; Box nach der Spritschwelle', () => {
-  // 0.0 → threshold 2.5 laps; the thirsty circle car has a tank for about 1.4 laps
-  const w = race([0, 0.999, -0.9, 0.999], { seconds: 320 });
-  const c = w.cars[0];
-  while (c.decisions < 2) stepWorld(w); // the start, then 80 m before the line
-  const estimate = c.cond.fuel / ((ENDURANCE.tank - c.cond.fuel) / c.progress * track.length);
-  near(c.strategyInput[4], Math.min(1, estimate / 5), 1e-6);
-  assert.ok(estimate < 1, `${estimate} Runden`);
-  assert.equal(c.decision.box, true);
-  // only idle consumption, about 4.5 laps left: the same net stays out
-  const frugal = race([0, 0.999, -0.9, 0.999], { seconds: 320 }, { endurance: { ...THIRSTY, burn: 0 } });
-  const f = frugal.cars[0];
-  while (f.decisions < 2) stepWorld(frugal);
-  assert.equal(f.decision.box, false);
-});
