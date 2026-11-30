@@ -160,3 +160,28 @@ s/Generation Liga (4 Teams): 27.5
   - Jetzt beginnt die Stillstandsuhr neu, solange ein Auto unter 2 m/s fährt und ein anderes Auto bis 15 m vor ihm steht.
   - In 12 Testrennen fielen vorher 8 Autos so aus, danach keines.
 - **Selbstprüfung, die nicht scheitern konnte** (unabhängige Prüfung). Die Zähler wurden zuerst nur mit den Feldern verglichen, aus denen die Rangliste sie liest. Jetzt zählt der Nachweis unabhängig nach, siehe oben.
+
+## Bekannte Schwäche: Der Boxenfunk der Liga stoppt fast jede Runde
+
+Im Rennen-Tab fiel auf, dass die Autos fast jede Runde an die Box fahren. Das stimmt, und es gilt im Verkehr wie im Geisterrennen. Es war schon in der Liga aus Stufe 3 so (dort bis 6,2 Stopps je Rennen).
+
+**Messung:** dieselben Autos, dieselbe Fahrweise und dasselbe Tempo, aber die Box-Entscheidung kommt von einer einfachen Regel: „an die Box, wenn der Sprit für weniger als 1,5 Runden reicht, bei mehr als 60 % Schaden oder mehr als 100 % Reifenverschleiß“. Geisterrennen, Startwerte 4 bis 6, je 6 Strecken, mittlere Distanz:
+
+| Team | leichte Strecken (2–17) | gemischte (20–95) | schwere (88–98) |
+|---|---|---|---|
+| Prototyp | +24 % | +12 % | +5 % |
+| GT | +23 % | +8 % | +10 % |
+| Leichtbau | +16 % | +7 % | −7 % (3 Ausfälle mit der Regel) |
+| Zwilling | +16 % | +8 % | +6 % |
+
+- Trainiert wird am Ende auf Strecken der Schwierigkeit 1, und auch der Rennen-Tab fährt auf dieser Schwierigkeit.
+- Auf schweren Strecken ist der Abstand klein, und seltener zu stoppen bringt dort Ausfälle mit sich.
+- Ein Ausfall kostet den ganzen Rest des Rennens. Unter der verrauschten Bewertung (drei Strecken je Generation, wechselnde Gruppen) gewinnt deshalb die vorsichtige Strategie: Wer jede Runde tankt und repariert, fällt nie aus.
+- Auf leichteren Strecken verschenkt sie viel.
+
+**Versuch, der nicht geholfen hat:**
+
+- Der Boxenfunk lernte statt Ja/Nein je Runde eine Spritschwelle („Box, wenn der Sprit für weniger als X Runden reicht“).
+- Ergebnis: weiter 4 bis 6 Stopps bei mehreren Teams, dazu drei Ausfälle mit leerem Tank und ein Team, das mit 7 % Tempo kroch.
+- Bei Startwert 4 kamen in keinem Rennen alle vier ins Ziel.
+- Die Änderung wurde zurückgenommen. Alle Zahlen oben stammen vom Ja/Nein-Boxenfunk.
