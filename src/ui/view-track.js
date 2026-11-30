@@ -1,6 +1,7 @@
 // Top view of a track with its cars. The track is painted once into a buffer;
 // each frame only adds the cars.
 import { castRay } from '../core/track.js';
+import { rayToCars } from '../core/traffic.js';
 import { fitCanvas } from './theme.js';
 
 const RAD = Math.PI / 180;
@@ -67,6 +68,19 @@ export function createTrackView(canvas, getTheme) {
     b.stroke();
   }
 
+  /** A letter above a car, light on a dark outline so it reads on the road and beside it. */
+  function label(at, letter, size, ratio, theme) {
+    const x = sx(at.x), y = sy(at.y) - size * 1.9;
+    ctx.font = `700 ${11 * ratio}px "Barlow Semi Condensed", system-ui, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineWidth = 3 * ratio;
+    ctx.strokeStyle = theme.asphalt;
+    ctx.strokeText(letter, x, y);
+    ctx.fillStyle = theme.car;
+    ctx.fillText(letter, x, y);
+  }
+
   function drawCar(state, colour, size) {
     ctx.save();
     ctx.translate(sx(state.x), sy(state.y));
@@ -111,15 +125,7 @@ export function createTrackView(canvas, getTheme) {
         const colour = m.colour === 'ink' ? theme.car : theme[m.colour];
         ctx.globalAlpha = m.out ? 0.45 : 1;
         drawCar(at, colour, size);
-        const x = sx(at.x), y = sy(at.y) - size * 1.9;
-        ctx.font = `700 ${11 * ratio}px "Barlow Semi Condensed", system-ui, sans-serif`;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.lineWidth = 3 * ratio;
-        ctx.strokeStyle = theme.asphalt;
-        ctx.strokeText(m.letter, x, y);
-        ctx.fillStyle = theme.car;
-        ctx.fillText(m.letter, x, y);
+        label(at, m.letter, size, ratio, theme);
         ctx.globalAlpha = 1;
       });
     },
@@ -128,7 +134,8 @@ export function createTrackView(canvas, getTheme) {
     /**
      * @param {object|null} world cars to draw
      * @param {number} leader index of the highlighted car, or -1
-     * @param {{rays?: boolean}} [opts]
+     * @param {{rays?: boolean, teams?: {colour:string, letter:string, dim:boolean}[]}} [opts]
+     *   teams: per car its team colour and letter; `dim` cars are drawn half transparent
      */
     draw(world, leader, opts = {}) {
       if (fitCanvas(canvas)) { layout(); paintBuffer(); }
@@ -150,15 +157,33 @@ export function createTrackView(canvas, getTheme) {
         };
       };
       const place = (i) => (cars[i].pit ? pitSpot(i) : cars[i].state);
+      const teams = opts.teams;
+      const big = Math.max(4.5 * ratio, 3 * view.scale); // team cars carry a letter: draw them as in a race
+      const colourOf = (i) => {
+        const c = teams[i].colour;
+        return c === 'ink' ? theme.car : theme[c]; // 'ink' teams are drawn light: the road is dark
+      };
       for (let i = 0; i < cars.length; i++) {
-        if (i !== leader && !cars[i].alive && !cars[i].pit) drawCar(cars[i].state, theme['car-out'], size * 0.8);
+        if (i === leader || cars[i].alive || cars[i].pit) continue;
+        ctx.globalAlpha = teams ? 0.35 : 1;
+        drawCar(cars[i].state, teams ? colourOf(i) : theme['car-out'], teams ? big * 0.8 : size * 0.8);
       }
       for (let i = 0; i < cars.length; i++) {
-        if (i !== leader && (cars[i].alive || cars[i].pit)) drawCar(place(i), theme.car, size);
+        if (i === leader || !(cars[i].alive || cars[i].pit)) continue;
+        if (teams) {
+          ctx.globalAlpha = teams[i].dim ? 0.5 : 1;
+          drawCar(place(i), colourOf(i), big);
+          label(place(i), teams[i].letter, big, ratio, theme);
+        } else {
+          drawCar(place(i), theme.car, size);
+        }
       }
+      ctx.globalAlpha = 1;
       if (leader >= 0 && cars[leader]) {
         const car = place(leader);
         if (opts.rays !== false && world.track.field && !cars[leader].pit) {
+          // In traffic a ray ends at whatever is nearer, wall or car, as the car senses it.
+          const others = world.traffic ? cars.filter((o, i) => i !== leader && o.alive && !o.pit) : null;
           ctx.strokeStyle = theme.ray;
           ctx.globalAlpha = 0.55;
           ctx.lineWidth = Math.max(1, ratio);
@@ -166,14 +191,20 @@ export function createTrackView(canvas, getTheme) {
           for (const ch of world.rules.channels) {
             if (ch.type !== 'ray') continue;
             const angle = car.heading + ch.angle * RAD;
-            const d = castRay(world.track, car.x, car.y, angle, world.rules.rayRange);
+            let d = castRay(world.track, car.x, car.y, angle, world.rules.rayRange);
+            if (others && others.length) d = rayToCars(car.x, car.y, angle, d, others).d;
             ctx.moveTo(sx(car.x), sy(car.y));
             ctx.lineTo(sx(car.x + Math.cos(angle) * d), sy(car.y + Math.sin(angle) * d));
           }
           ctx.stroke();
           ctx.globalAlpha = 1;
         }
-        drawCar(car, theme['lead-car'], size * 1.3);
+        if (teams) {
+          drawCar(car, colourOf(leader), big * 1.3);
+          label(car, teams[leader].letter, big * 1.3, ratio, theme);
+        } else {
+          drawCar(car, theme['lead-car'], size * 1.3);
+        }
       }
     },
   };

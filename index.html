@@ -189,10 +189,14 @@ th { font-weight: 600; color: var(--ink-2); }
 .league { padding: 14px 16px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; }
 .data { width: 100%; }
 .data th, .data td { text-align: right; padding: 5px 0 5px 10px; }
+/* the tables with many columns: condensed headings, a little tighter */
+#standings, #league-table { font-size: 14px; }
+#standings th, #league-table th { font-family: var(--font-display); font-size: 13.5px; }
+#standings th, #standings td, #league-table th, #league-table td { padding-left: 8px; }
 .data th:first-child, .data td:first-child, .data .name { text-align: left; padding-left: 0; }
 .data .name { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
 .data tr.out td { color: var(--ink-2); }
-.race-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); gap: 18px; align-items: start; }
+.race-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.75fr); gap: 18px; align-items: start; }
 .data th.left { text-align: left; }
 #cv-race { aspect-ratio: 14 / 9; border-radius: 5px 5px 0 0; background: var(--infield); }
 .race-setup { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; padding: 12px 16px; border-top: 1px solid var(--line); }
@@ -323,7 +327,7 @@ th { font-weight: 600; color: var(--ink-2); }
           <div class="league" id="league" hidden>
             <h2>Liga, letzte Generation</h2>
             <div class="scroll-x"><table class="data" id="league-table"></table></div>
-            <p class="muted" style="font-size:13px">Tempo und Stopps des besten Autos je Team. Alle Teams fahren dieselben Strecken.</p>
+            <p class="muted" style="font-size:13px">Tempo, Stopps, Überholmanöver und Kontakte des besten Autos je Team und Rennen. Alle Teams fahren dieselben Strecken, gemischt in Gruppen zu acht.</p>
           </div>
           <div class="panel-pad">
             <h2>Netz des führenden Autos</h2>
@@ -354,8 +358,9 @@ th { font-weight: 600; color: var(--ink-2); }
 
       <section class="explain" id="explain-teams" aria-label="Erklärung Teams" hidden>
         <div><h3>Vier Teams, vier Autos</h3><p id="team-blurbs"></p></div>
-        <div><h3>Gleiche Bedingungen</h3><p>Alle Teams fahren in jeder Generation dieselben Strecken gleich lang und teilen sich eine Schwierigkeit. Sie steigt, wenn mindestens zwei Teams so weit sind. Jedes Team entwickelt sich für sich.</p></div>
-        <div><h3>Das Experiment</h3><p>Kein Team hat eigene Regeln. Ob aus verschiedenen Autos verschiedene Strategien entstehen, zeigt sich erst im Training und im Tab „Rennen“.</p></div>
+        <div><h3>Gemischte Gruppen</h3><p>Jede Strecke fahren die Autos in Gruppen zu acht, je zwei aus jedem Team, im echten Verkehr aus einer Startaufstellung. Die Strecke zeigt die Spitzengruppe: die beiden Besten jedes Teams aus der letzten Generation. Gewertet wird die Strecke ab dem eigenen Startplatz. Alle Gruppen fahren dieselbe Strecke gleich lang; die Schwierigkeit steigt, wenn mindestens zwei Teams so weit sind.</p></div>
+        <div><h3>Was die Autos voneinander sehen</h3><p>Die Strahlen enden jetzt auch an anderen Autos, und die Zeit bis zum Hindernis voraus rechnet mit dem Tempo des Vordermanns. Ein Auto sieht nur ein Hindernis, kein Team. Berühren sich zwei, prallen sie voneinander ab, und beide bekommen Schaden nach der Wucht des Aufpralls.</p></div>
+        <div><h3>Das Experiment</h3><p>Niemand hat den Autos Ausweichen oder Überholen beigebracht. Jedes Team wählt und vererbt nur seine eigenen Autos. Ob sie lernen, im Verkehr zu fahren, und ob verschiedene Autos verschiedene Strategien finden, zeigt sich erst im Training und im Tab „Rennen“.</p></div>
       </section>
       <section class="explain" id="explain-ausdauer" aria-label="Erklärung Ausdauer" hidden>
         <div><h3>Was im Ausdauer-Modus dazukommt</h3><p>Reifen bauen ab, erst langsam, dann steil. Sprit wird verbraucht und macht das Auto schwer, ein leerer Tank beendet das Rennen. Die Wand beendet die Fahrt nicht mehr, hinterlässt aber Schaden, der Haftung und Leistung kostet.</p></div>
@@ -390,6 +395,10 @@ th { font-weight: 600; color: var(--ink-2); }
               <button id="race-track-new" type="button" aria-pressed="true">Neue Zufallsstrecke</button>
               <button id="race-track-drawn" type="button" aria-pressed="false" disabled>Meine gezeichnete Strecke</button>
             </div>
+            <div class="seg" role="group" aria-label="Verkehr">
+              <button id="race-traffic-on" type="button" aria-pressed="true">Mit Verkehr</button>
+              <button id="race-traffic-off" type="button" aria-pressed="false">Geisterrennen</button>
+            </div>
             <div class="field">
               <label for="race-seconds">Renndauer <output id="race-seconds-value" for="race-seconds"></output></label>
               <input id="race-seconds" type="range" min="240" max="900" step="20" value="480">
@@ -400,7 +409,7 @@ th { font-weight: 600; color: var(--ink-2); }
         <section class="panel panel-pad" aria-label="Rangliste">
           <h2>Rangliste</h2>
           <div class="scroll-x"><table class="data" id="standings"></table></div>
-          <p class="muted" style="font-size:13px">Geisterrennen: Die Autos fahren gleichzeitig auf derselben Strecke und durcheinander hindurch. Vor dem Start fährt jedes Team ein Qualifying: Seine besten Autos fahren zwei andere unbekannte Strecken, das zuverlässigste geht ins Rennen.</p>
+          <p class="muted" style="font-size:13px">Mit Verkehr starten die vier Autos aus zwei Reihen in ausgeloster Reihenfolge, sehen einander und können sich berühren und überholen. Die Boxenausfahrt hat eine Ampel: Wer aus der Box kommt, wartet, bis auf der Strecke niemand kommt. Die Rangliste zählt ab der Startlinie, wer aus der zweiten Reihe startet, liegt 10 m zurück. Im Geisterrennen fahren die Autos durcheinander hindurch. Vor dem Start fährt jedes Team ein Qualifying: Seine besten Autos fahren allein zwei andere unbekannte Strecken, das zuverlässigste geht ins Rennen.</p>
         </section>
       </div>
       <section class="panel panel-pad" aria-label="Strategie">

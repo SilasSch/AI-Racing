@@ -25,7 +25,7 @@ export function ruleSet(id) {
 }
 
 /** Driving time of generation `gen`: fixed, or drawn from the rule set's range. */
-function pickSeconds(rules, seed, gen) {
+export function pickSeconds(rules, seed, gen) {
   const [min, max] = rules.raceSeconds;
   if (min === max) return min;
   return createRng(hashSeed(5, seed, gen)).range(min, max);
@@ -78,9 +78,10 @@ export function validationTracks() {
 }
 
 function startTrack(trainer) {
+  trainer.raceSeconds = pickSeconds(trainer.rules, trainer.trackSeed, trainer.gen);
+  if (trainer.external) return; // whoever drives the cars builds the worlds
   const seed = trainingTrackSeed(trainer.trackSeed, trainer.gen, trainer.trackIndex);
   const track = generateTrack(seed, trainer.difficulty);
-  trainer.raceSeconds = pickSeconds(trainer.rules, trainer.trackSeed, trainer.gen);
   trainer.world = createWorld(track, trainer.rules, trainer.spec, trainer.sizes, trainer.genomes, { seconds: trainer.raceSeconds });
 }
 
@@ -93,6 +94,10 @@ function resetAccumulators(trainer) {
     trainer.stops = new Float64Array(count);
     trainer.laps = new Float64Array(count);
     trainer.retired = new Uint8Array(count);
+  }
+  if (trainer.external) { // driven in traffic
+    trainer.contacts = new Float64Array(count);
+    trainer.overtakes = new Float64Array(count);
   }
 }
 
@@ -178,6 +183,8 @@ export function expandDriver(genome, fromSizes, toSizes) {
  *   Each car gets one of them in turn; nets the rule set adds (strategy) start random.
  *   freezeDriverGens: for this many generations only the strategy net evolves. A trained
  *   driver then gives every car the same driving, so differences come from strategy alone.
+ *   external: the trainer builds no worlds of its own. Whoever drives its cars (the league,
+ *   in traffic) reports each run with recordRun and each finished track with endTrack.
  * @returns the trainer, or null if `drivers` was given and does not fit
  */
 export function createTrainer(opts = {}) {
@@ -219,6 +226,7 @@ export function createTrainer(opts = {}) {
     // lockstep: after each generation the trainer waits for beginGeneration, and leaves
     // the difficulty to whoever coordinates several trainers.
     lockstep: Boolean(opts.lockstep),
+    external: Boolean(opts.external),
     waiting: false,
     // Shifts the generations in which the champion is tested, so several trainers that run
     // side by side do not all test in the same generation.
@@ -243,19 +251,40 @@ export function createTrainer(opts = {}) {
   return trainer;
 }
 
-function finishTrack(trainer) {
-  const cars = trainer.world.cars;
-  for (let i = 0; i < cars.length; i++) {
-    const car = cars[i];
-    if (car.progress > 0) trainer.distance[i] += car.progress;
-    if (trainer.rules.clean(car, trainer.world.track)) trainer.cleanRuns[i]++;
-    if (trainer.stops) {
-      trainer.stops[i] += car.stops;
-      trainer.laps[i] += car.laps;
-      if (car.endReason !== 'zeit') trainer.retired[i]++;
-    }
+/**
+ * Scores one run of car `i` of the population. The distance counts from the car's own
+ * starting place, so a car that starts further back on a grid is not worse off.
+ */
+export function recordRun(trainer, i, car, track) {
+  const run = car.progress - (car.gridOffset ?? 0);
+  if (run > 0) trainer.distance[i] += run;
+  if (trainer.rules.clean(car, track)) trainer.cleanRuns[i]++;
+  if (trainer.stops) {
+    trainer.stops[i] += car.stops;
+    trainer.laps[i] += car.laps;
+    if (car.endReason !== 'zeit') trainer.retired[i]++;
   }
+  if (trainer.contacts) {
+    trainer.contacts[i] += car.contacts;
+    trainer.overtakes[i] += car.overtakes;
+  }
+}
+
+/**
+ * Closes the track all cars have just driven. After the last track of a generation the
+ * generation is scored and evolved; a lockstep trainer then waits for beginGeneration.
+ * @returns {boolean} true if this ended a generation
+ */
+export function endTrack(trainer) {
   trainer.trackIndex++;
+  if (trainer.trackIndex < trainer.rules.tracksPerGen) {
+    startTrack(trainer);
+    return false;
+  }
+  finishGeneration(trainer);
+  if (trainer.lockstep) trainer.waiting = true; // the next generation starts with beginGeneration
+  else startTrack(trainer);
+  return true;
 }
 
 function finishGeneration(trainer) {
@@ -288,6 +317,13 @@ function finishGeneration(trainer) {
     stats.laps = trainer.laps[best] / tracks;
     stats.retired = trainer.retired[best]; // races it did not finish
   }
+  if (trainer.contacts) {
+    let all = 0;
+    for (let i = 0; i < count; i++) all += trainer.contacts[i];
+    stats.contacts = trainer.contacts[best] / tracks; // touches per race of the best car
+    stats.overtakes = trainer.overtakes[best] / tracks; // passes per race of the best car
+    stats.contactsMean = all / count / tracks; // touches per race, whole population
+  }
   trainer.history.push(stats);
   trainer.champion = Float32Array.from(trainer.genomes[best]);
 
@@ -316,25 +352,18 @@ function finishGeneration(trainer) {
  * @returns {boolean} true if a generation was completed during this call
  */
 export function advance(trainer, maxSteps) {
+  if (trainer.external) throw new Error('an external trainer is driven by whoever built its worlds');
   if (trainer.waiting) return false;
   let left = maxSteps;
   while (left > 0) {
-    if (!trainer.world.done) {
-      stepWorld(trainer.world);
+    const world = trainer.world;
+    if (!world.done) {
+      stepWorld(world);
       left--;
     }
-    if (trainer.world.done) {
-      finishTrack(trainer);
-      const generationDone = trainer.trackIndex >= trainer.rules.tracksPerGen;
-      if (generationDone) {
-        finishGeneration(trainer);
-        if (trainer.lockstep) {
-          trainer.waiting = true; // the next generation starts with beginGeneration
-          return true;
-        }
-      }
-      startTrack(trainer);
-      if (generationDone) return true;
+    if (world.done) {
+      for (let i = 0; i < world.cars.length; i++) recordRun(trainer, i, world.cars[i], world.track);
+      if (endTrack(trainer)) return true;
     }
   }
   return false;
@@ -431,7 +460,11 @@ export function serialize(trainer) {
 const isCount = (v) => Number.isInteger(v) && v >= 0;
 const isNumber = (v) => typeof v === 'number' && Number.isFinite(v);
 
-/** @returns a trainer, or null if the data is from another version or damaged. Never throws. */
+/**
+ * @param {{rules?:object, external?:boolean}} [overrides] rules: a team's variant of the saved
+ *   rule set; external: see createTrainer
+ * @returns a trainer, or null if the data is from another version or damaged. Never throws.
+ */
 export function restoreTrainer(data, overrides) {
   try {
     if (!data || typeof data !== 'object' || data.version !== VERSION) return null;
@@ -491,6 +524,7 @@ export function restoreTrainer(data, overrides) {
       seed: data.seed, rules, spec: { ...spec }, sizes: [...sizes], evo: { ...evo }, rng,
       trackSeed,
       lockstep: data.lockstep === true,
+      external: overrides?.external === true,
       waiting: data.lockstep === true && data.waiting === true,
       testOffset,
       gen: data.gen,

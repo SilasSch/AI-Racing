@@ -32,10 +32,16 @@ export function createNetView(canvas, getTheme) {
       const ratio = canvas.width / Math.max(1, canvas.clientWidth);
       const W = canvas.width, H = canvas.height;
       ctx.clearRect(0, 0, W, H);
-      const left = 76 * ratio, right = 92 * ratio, top = 10 * ratio, bottom = 10 * ratio;
+      const right = 92 * ratio, top = 10 * ratio, bottom = 10 * ratio;
+      const radius = Math.max(2.5 * ratio, Math.min(6 * ratio, (H - top - bottom) / (2.6 * Math.max(...sizes))));
+      // room for the longest input label, so none is cut off at the edge
+      ctx.font = `${11.5 * ratio}px Inter, system-ui, sans-serif`;
+      const labelOf = (ch) => (INPUT_LABELS[ch.type] ?? (() => ch.type))(ch);
+      let widest = 0;
+      for (const ch of channels) widest = Math.max(widest, ctx.measureText(labelOf(ch)).width);
+      const left = Math.max(76 * ratio, widest + radius + 9 * ratio);
       const colX = (l) => left + ((W - left - right) * l) / (sizes.length - 1);
       const rowY = (l, i) => top + ((H - top - bottom) * (i + 0.5)) / sizes[l];
-      const radius = Math.max(2.5 * ratio, Math.min(6 * ratio, (H - top - bottom) / (2.6 * Math.max(...sizes))));
 
       // connections
       if (genome) {
@@ -92,7 +98,7 @@ export function createNetView(canvas, getTheme) {
       ctx.textBaseline = 'middle';
       ctx.textAlign = 'right';
       channels.forEach((ch, i) => {
-        ctx.fillText((INPUT_LABELS[ch.type] ?? (() => ch.type))(ch), colX(0) - radius - 5 * ratio, rowY(0, i));
+        ctx.fillText(labelOf(ch), colX(0) - radius - 5 * ratio, rowY(0, i));
       });
       ctx.textAlign = 'left';
       const last = sizes.length - 1;

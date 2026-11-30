@@ -1,28 +1,39 @@
-// A ghost race: one car per team on the same track at the same time. The cars do not
-// affect each other, so each runs in a world of its own and the race compares them.
+// A race: one car per team on the same track at the same time. With traffic all cars share
+// one world, start from a grid and can touch and pass each other. As a ghost race the cars
+// do not affect each other, so each runs in a world of its own and the race compares them.
 import { DT } from './rules.js';
-import { createWorld, stepWorld } from './world.js';
+import { createWorld, createTrafficWorld, stepWorld } from './world.js';
 
 /**
  * @param {object} track a track no team has trained on
  * @param {{team:object, genome:Float32Array, sizes:number[], rules:object, spec:object}[]} entries
  * @param {number} seconds race time
+ * @param {{traffic?:boolean, grid?:number[]}} [opts] traffic: one shared world; grid[i]: the
+ *   grid slot of entry i (default: the order of the entries)
  */
-export function createRace(track, entries, seconds) {
-  const list = entries.map((entry) => {
-    const world = createWorld(track, entry.rules, entry.spec, entry.sizes, [entry.genome], { seconds });
-    return { team: entry.team, world, car: world.cars[0] };
-  });
-  return { track, seconds, time: 0, steps: 0, done: list.length === 0, entries: list };
+export function createRace(track, entries, seconds, opts = {}) {
+  const traffic = Boolean(opts.traffic) && entries.length > 0;
+  let list;
+  if (traffic) {
+    const world = createTrafficWorld(track, entries, { seconds, grid: opts.grid });
+    list = entries.map((entry, i) => ({ team: entry.team, world, car: world.cars[i] }));
+  } else {
+    list = entries.map((entry) => {
+      const world = createWorld(track, entry.rules, entry.spec, entry.sizes, [entry.genome], { seconds });
+      return { team: entry.team, world, car: world.cars[0] };
+    });
+  }
+  const worlds = [...new Set(list.map((entry) => entry.world))];
+  return { track, seconds, traffic, time: 0, steps: 0, done: list.length === 0, entries: list, worlds };
 }
 
 /** One time step for every car. The race is done when no car is running any more. */
 export function stepRace(race) {
   if (race.done) return;
   let running = 0;
-  for (const entry of race.entries) {
-    if (!entry.world.done) stepWorld(entry.world);
-    if (!entry.world.done) running++;
+  for (const world of race.worlds) {
+    if (!world.done) stepWorld(world);
+    if (!world.done) running++;
   }
   race.steps++;
   race.time = race.steps * DT;
@@ -40,18 +51,23 @@ function status(car) {
 
 /**
  * The order of the race right now: cars that have not retired by distance, then the
- * retired ones by distance. Equal distances keep the order of the entries.
+ * retired ones by distance. Equal distances keep the order of the entries. The distance
+ * counts from the start line, as one sees it: a car from the second row starts 10 m back.
  */
 export function standings(race) {
   const rows = race.entries.map((entry, index) => {
     const car = entry.car;
-    const tank = entry.world.rules.endurance.tank;
+    const tank = car.rules.endurance.tank;
     const state = status(car);
     return {
       team: entry.team,
       index,
       retired: state !== 'fährt' && state !== 'box' && state !== 'ziel',
+      at: car.progress, // may be below 0 on the grid
       distance: car.progress > 0 ? car.progress : 0,
+      overtakes: car.overtakes ?? 0, // passes on track
+      overtaken: car.overtaken ?? 0, // times it was passed
+      contacts: car.contacts ?? 0,
       laps: car.laps,
       stint: car.stints.length,
       fuel: car.cond.fuel / tank,
@@ -62,11 +78,11 @@ export function standings(race) {
       status: state,
     };
   });
-  rows.sort((a, b) => (a.retired - b.retired) || (b.distance - a.distance) || (a.index - b.index));
-  const lead = rows.length ? rows[0].distance : 0;
+  rows.sort((a, b) => (a.retired - b.retired) || (b.at - a.at) || (a.index - b.index));
+  const lead = rows.length ? rows[0].at : 0;
   rows.forEach((row, i) => {
     row.position = i + 1;
-    row.gap = lead - row.distance;
+    row.gap = lead - row.at;
   });
   return rows;
 }

@@ -87,7 +87,7 @@ gleichzeitig, aber durcheinander hindurch). Echter Verkehr ist Stufe 4.
 | 1 | Fahren lernen auf Zufallsstrecken, Verallgemeinerung messen, Strecke zeichnen | Abschnitt 12, Stufe 1 |
 | 2 | Ausdauer: Reifen, Sprit, Schaden, Box, Strategie-Netz | Abschnitt 12, Stufe 2 |
 | 3 | Teams mit verschiedenen Autos und Netzen, Rennen mit Rangliste | Abschnitt 12, Stufe 3 |
-| 4 | Echter Verkehr | nicht Teil dieses Designs |
+| 4 | Echter Verkehr | nicht Teil dieses Designs; umgesetzt nach eigenem Design: [Stufe 4](2026-11-29-stufe-4-verkehr-design.md) |
 
 Jede Stufe wird einzeln geplant, gebaut, veröffentlicht und vom Auftraggeber
 angesehen, bevor die nächste beginnt. Die Seite wird dabei erweitert, nicht neu

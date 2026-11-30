@@ -11,7 +11,7 @@ import { createRng } from '../src/core/rng.js';
 
 const small = (extra = {}) => createLeague({ seed: 4, evo: { popSize: 6 }, ...extra });
 const bytes = (g) => Array.from(new Uint8Array(g.buffer, g.byteOffset, g.byteLength));
-const trackKey = (t) => `${t.world.track.n}:${t.world.track.xs[5]}:${t.world.track.halfWidth}:${t.raceSeconds}`;
+const trackKey = (world) => `${world.track.n}:${world.track.xs[5]}:${world.track.halfWidth}:${world.maxSteps}`;
 const snapshot = (league) => league.teams.map(({ trainer }) => ({ history: trainer.history, champion: trainer.champion && bytes(trainer.champion) }));
 
 test('vier Teams mit eindeutigen Kennungen, Buchstaben und Farben; Zwilling hat das größere Netz', () => {
@@ -65,7 +65,7 @@ test('Liga: je Team ein Trainer im Gleichschritt mit eigenem Auto', () => {
 test('alle Teams fahren je Generation dieselben Strecken und dieselbe Rennlänge', () => {
   const league = small();
   for (let g = 0; g < 2; g++) {
-    assert.equal(new Set(league.teams.map((t) => trackKey(t.trainer))).size, 1);
+    assert.equal(new Set(league.heats.map(trackKey)).size, 1); // every heat, so every team
     runLeagueGeneration(league);
   }
   const seconds = league.teams.map((t) => t.trainer.history.map((h) => h.seconds).join());
@@ -175,8 +175,7 @@ test('restoreLeague verwirft Müll, fehlende Teams, unbekannte Kennungen und ung
 test('ein Team, dessen Autos alle sofort ausfallen, hält die Liga nicht auf', () => {
   const league = small();
   // wreck one team: every genome all zero, the cars never move
-  for (const g of league.teams[1].trainer.genomes) g.fill(0);
-  league.teams[1].trainer.world.cars.forEach((car) => car.genome.fill(0));
+  for (const g of league.teams[1].trainer.genomes) g.fill(0); // the heats drive these very genomes
   let guard = 0, done = false;
   while (!done && guard++ < 1e6) done = advanceLeague(league, 500);
   assert.ok(done);
@@ -204,7 +203,8 @@ test('die Liga wendet die gemeinsame Schwierigkeit an: aus trainierten Fahrern s
   for (let i = 0; i < 25; i++) runGeneration(fahren);
   const league = createLeague({ seed: 4, evo: { popSize: 6 }, driver: { genome: fahren.proven.genome, sizes: fahren.sizes, difficulty: 0.2 } });
   let prev = league.difficulty, rises = 0;
-  for (let g = 0; g < 4; g++) {
+  // in traffic the champions retire more often at first, so the first rise comes later than alone
+  for (let g = 0; g < 6; g++) {
     runLeagueGeneration(league);
     const expected = sharedDifficulty(prev, league.teams.map((t) => t.trainer.history.at(-1)));
     assert.equal(league.difficulty, expected);
@@ -212,7 +212,7 @@ test('die Liga wendet die gemeinsame Schwierigkeit an: aus trainierten Fahrern s
     if (league.difficulty > prev) rises++;
     prev = league.difficulty;
   }
-  assert.ok(rises >= 1, 'die Schwierigkeit stieg in vier Generationen nie');
+  assert.ok(rises >= 1, 'die Schwierigkeit stieg in sechs Generationen nie');
 });
 
 test('restoreLeague verwirft einen Stand mit anderen Autowerten oder Netzgrößen als im Code', () => {
