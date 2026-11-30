@@ -13,8 +13,9 @@ import { TEAMS, teamRules } from './teams.js';
 
 const VERSION = 2; // 1: stage 3, every team drove alone
 export const HEAT_SIZE = 8;
-// Four populations share one thread. 40 cars per team keep a league generation within
-// the 20 s the stage 4 design allows: about 18 s in traffic (13 s when each team drove alone).
+// Four populations share one thread. With 40 cars per team a league generation takes about
+// 27 s in traffic (npm run bench), so 60 generations take about 27 minutes. That is over the
+// 20 s the stage 4 design first asked for; the owner chose to keep 40 cars.
 export const LEAGUE_POP_SIZE = 40;
 
 /**

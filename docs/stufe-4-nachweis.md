@@ -149,7 +149,8 @@ s/Generation Liga (4 Teams): 27.5
 - **Der Rechner selbst schwankte.** Derselbe Messpunkt (ein Auto allein) lag in dieser Sitzung zwischen 140.000 und 206.000 Schritten je Sekunde.
 - **Das Ziel hinter den 20 s hält:** 60 Generationen in 20 bis 30 Minuten. Mit 27,5 s sind es etwa 27 Minuten.
 - **Das zweite Gegenmittel aus dem Design, Gruppen zu 4, würde nicht helfen**, weil es die Zahl der Autos nicht ändert.
-- **Was wirklich helfen würde: weniger Autos je Team.** 32 statt 40 ergäben etwa 22 s. Das ändert aber das Lernen und ist eine Entscheidung für den Auftraggeber.
+- **Was wirklich helfen würde: weniger Autos je Team.** 32 statt 40 ergäben etwa 22 s, würden aber das Lernen ändern.
+- **Entscheidung des Auftraggebers (2026-11-30):** Es bleibt bei 40 Autos je Team. Die 27,5 s je Liga-Generation werden hingenommen.
 
 ## Unterwegs gefunden und behoben
 

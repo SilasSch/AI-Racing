@@ -117,6 +117,10 @@ Eine Liga-Generation darf höchstens **20 s** dauern (heute 12,5 s), damit 60 Ge
 zuerst die Strahlen nur gegen Autos in der Nähe prüfen, dann Gruppen zu 4 (je 1 Auto je Team),
 damit jedes Team gleich viel Verkehr sieht.
 
+Nachtrag 2026-11-30: Gemessen wurden 27,5 s. Dieselben Autos brauchen auch ohne Verkehr 21,9 s,
+der Verkehr selbst kostet also wenig (siehe `docs/stufe-4-nachweis.md`). Der Auftraggeber behält
+40 Autos je Team und nimmt die Zeit hin. 60 Generationen dauern damit etwa 27 Minuten.
+
 ## 9. Abnahme
 
 - **Einzelmodi unverändert:** Festwert-Test „Fahren lernen“ grün, Nachweis Stufe 2 unverändert.
