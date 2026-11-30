@@ -2,7 +2,7 @@
 import { createTrainer, runGeneration } from '../src/core/trainer.js';
 import { createLeague, runLeagueGeneration } from '../src/core/league.js';
 import { generateTrack } from '../src/core/generator.js';
-import { createWorld, stepWorld } from '../src/core/world.js';
+import { createWorld, createTrafficWorld, stepWorld } from '../src/core/world.js';
 import { RULES_FAHREN, RULES_AUSDAUER } from '../src/core/rules.js';
 import { CAR } from '../src/core/car.js';
 
@@ -36,6 +36,26 @@ console.log(`ms/Generation Ausdauer: ${Math.round((performance.now() - e0) / 10)
 
 // 4) A league of four teams from the same driver, racing in mixed heats of eight in traffic.
 const league = createLeague({ seed: 1, driver: { genome: trainer.champion, sizes: trainer.sizes, difficulty: trainer.difficulty } });
+
+// 5) What traffic costs per car: eight endurance cars alone and in one traffic world.
+const team = league.teams[1].trainer;
+const eight = team.genomes.slice(0, 8);
+function carStepsPerSecond(make) {
+  let steps = 0;
+  const s0 = performance.now();
+  for (let round = 0; round < 3; round++) {
+    const world = make();
+    for (let i = 0; i < 3000 && !world.done; i++) {
+      stepWorld(world);
+      for (const car of world.cars) if (car.alive && !car.pit) steps++;
+    }
+  }
+  return Math.round(steps / ((performance.now() - s0) / 1000));
+}
+const alone = carStepsPerSecond(() => createWorld(league.track, team.rules, team.spec, team.sizes, eight, { seconds: 500 }));
+const together = carStepsPerSecond(() => createTrafficWorld(league.track, eight.map((genome) => ({ genome, sizes: team.sizes, rules: team.rules, spec: team.spec })), { seconds: 500 }));
+console.log(`car-steps/s Ausdauer allein: ${alone.toLocaleString('en-US')} · im Verkehr: ${together.toLocaleString('en-US')} (8 Autos)`);
+
 const l0 = performance.now();
 for (let i = 0; i < 3; i++) runLeagueGeneration(league);
 console.log(`s/Generation Liga (4 Teams): ${((performance.now() - l0) / 3000).toFixed(1)}`);

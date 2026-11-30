@@ -12,6 +12,7 @@
     "proof:ausdauer": "node scripts/proof-ausdauer.js",
     "proof:teams": "node scripts/proof-teams.js",
     "proof:fahrer": "node scripts/proof-fahrer.js",
+    "proof:verkehr": "node scripts/proof-verkehr.js",
     "smoke": "node scripts/smoke.cjs"
   }
 }

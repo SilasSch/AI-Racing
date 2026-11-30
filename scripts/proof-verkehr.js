@@ -1,0 +1,204 @@
+// Stage 4 proof. For each seed: 60 generations of "fahren", then a league of four teams from
+// its best driver (frozen-driver phase as on the page), trained in mixed heats in traffic.
+// Then six races on control tracks with traffic, and the same cars once more as ghost races
+// on the same tracks. Passed when for every seed all four teams reach the finish in at least
+// one race with traffic, there is on average at least one pass per race, and the standings
+// agree with the simulation. What traffic costs, whether contacts fall during training and
+// whether cars ram each other are reported as they come out.
+// usage: node scripts/proof-verkehr.js [--seeds 3] [--first 4] [--gens 60] [--save DIR] [--load DIR]
+import { fork } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import os from 'node:os';
+import fs from 'node:fs';
+import path from 'node:path';
+import { createTrainer, runGeneration, validationTracks, FREEZE_DRIVER_GENS } from '../src/core/trainer.js';
+import { createLeague, runLeagueGeneration, serializeLeague, restoreLeague } from '../src/core/league.js';
+import { createRace, runRace, standings, stintBars, qualify, raceCandidates } from '../src/core/race.js';
+import { createRng, hashSeed } from '../src/core/rng.js';
+import { TEAMS } from '../src/core/teams.js';
+
+const FAHREN_GENS = 60;
+const RACE_TRACKS = [20, 35, 50, 65, 80, 95];
+const RACE_SECONDS = 480;
+const QUALI_TRACKS = [5, 57]; // control tracks no race below uses
+const HARD = 10; // m/s closing speed: a touch this hard is a crash, not a nudge
+const arg = (name, fallback) => {
+  const i = process.argv.indexOf(`--${name}`);
+  return i > 0 ? Number(process.argv[i + 1]) : fallback;
+};
+// --save DIR writes each trained league there; --load DIR races saved leagues instead of training
+const text = (name) => {
+  const i = process.argv.indexOf(`--${name}`);
+  return i > 0 ? process.argv[i + 1] : null;
+};
+
+/** The grid of race `r`: a seeded draw, so every run of the proof uses the same one. */
+function gridFor(seed, r, n) {
+  const slots = Array.from({ length: n }, (_, i) => i);
+  const rng = createRng(hashSeed(10, seed, r));
+  for (let i = n - 1; i > 0; i--) {
+    const j = rng.int(i + 1);
+    [slots[i], slots[j]] = [slots[j], slots[i]];
+  }
+  return slots;
+}
+
+/** Every row must say what its car says, and the order must follow the simulation. */
+function check(race, where, problems) {
+  const rows = standings(race);
+  const bars = stintBars(race);
+  for (let i = 1; i < rows.length; i++) {
+    const a = rows[i - 1], b = rows[i];
+    if (a.retired === b.retired && a.at < b.at) problems.push(`${where}: Platz ${a.position} hinter Platz ${b.position} in der Distanz`);
+    if (a.retired && !b.retired) problems.push(`${where}: Ausgefallener vor Fahrendem`);
+  }
+  let passes = 0, passed = 0;
+  for (const row of rows) {
+    const car = race.entries[row.index].car;
+    const at = `${where}, ${row.team.id}`;
+    if (row.team !== race.entries[row.index].team) problems.push(`${at}: Zeile gehört zu einem anderen Team`);
+    if (row.distance !== Math.max(0, car.progress)) problems.push(`${at}: Distanz ${row.distance} gegen ${car.progress}`);
+    if (row.laps !== car.laps || row.stops !== car.stops || row.stint !== car.stints.length) problems.push(`${at}: Runden, Stopps oder Stint weichen ab`);
+    if ((row.status === 'ziel') !== (car.endReason === 'zeit')) problems.push(`${at}: Status ${row.status} gegen ${car.endReason}`);
+    if (Math.abs(row.gap - (rows[0].at - row.at)) > 1e-9) problems.push(`${at}: Abstand stimmt nicht`);
+    if (row.overtakes !== (car.overtakes ?? 0) || row.overtaken !== (car.overtaken ?? 0) || row.contacts !== (car.contacts ?? 0)) {
+      problems.push(`${at}: Überholt oder Kontakte weichen vom Auto ab`);
+    }
+    passes += row.overtakes;
+    passed += row.overtaken;
+  }
+  if (passes !== passed) problems.push(`${where}: ${passes}× überholt, aber ${passed}× überholt worden`);
+  race.entries.forEach((entry, i) => {
+    const driven = bars[i].stints.reduce((sum, s) => sum + (s.end - s.start), 0);
+    if (Math.abs(driven + entry.car.pitTime - entry.car.time) > 1) problems.push(`${where}, ${entry.team.id}: Stints ${driven.toFixed(0)} s + Box ${entry.car.pitTime.toFixed(0)} s passen nicht zur Zeit ${entry.car.time.toFixed(0)} s`);
+    if (bars[i].stops.length !== entry.car.stops) problems.push(`${where}, ${entry.team.id}: Stopps im Diagramm ungleich Stopps des Autos`);
+  });
+  return rows;
+}
+
+const mean = (list) => (list.length ? list.reduce((s, v) => s + v, 0) / list.length : NaN);
+
+if (process.send) {
+  process.on('message', ({ seed, gens, save, load }) => {
+    const t0 = Date.now();
+    let league = null;
+    if (load) league = restoreLeague(JSON.parse(fs.readFileSync(path.join(load, `liga-${seed}.json`), 'utf8')));
+    if (!league) {
+      const fahren = createTrainer({ seed });
+      while (fahren.gen < FAHREN_GENS) runGeneration(fahren);
+      league = createLeague({
+        seed, freezeDriverGens: FREEZE_DRIVER_GENS,
+        driver: { genome: fahren.proven?.genome ?? fahren.champion, sizes: fahren.sizes, difficulty: fahren.difficulty },
+      });
+    }
+    const l0 = Date.now(), g0 = league.gen;
+    while (league.gen < gens) runLeagueGeneration(league);
+    const perGen = league.gen > g0 ? (Date.now() - l0) / 1000 / (league.gen - g0) : null;
+    if (save) { fs.mkdirSync(save, { recursive: true }); fs.writeFileSync(path.join(save, `liga-${seed}.json`), JSON.stringify(serializeLeague(league))); }
+    // As on the page: each team picks its race car in a qualifying, driven alone.
+    const qualiTracks = QUALI_TRACKS.map((i) => validationTracks()[i]);
+    const entries = league.teams.map(({ team, trainer }) => {
+      const base = { sizes: trainer.sizes, rules: trainer.rules, spec: trainer.spec };
+      return { team, genome: qualify(raceCandidates(trainer), base, qualiTracks, RACE_SECONDS).genome, ...base };
+    });
+    const teams = Object.fromEntries(TEAMS.map((t) => [t.id, {
+      finished: 0, wins: 0, distance: 0, ghost: 0, overtakes: 0, overtaken: 0, contacts: 0, stops: 0, reasons: {},
+    }]));
+    let allFinished = 0;
+    const passesPerRace = [], impacts = [], problems = [];
+    RACE_TRACKS.forEach((index, r) => {
+      const track = validationTracks()[index];
+      const race = createRace(track, entries, RACE_SECONDS, { traffic: true, grid: gridFor(seed, r, entries.length) });
+      race.worlds[0].traffic.impacts = impacts;
+      runRace(race);
+      const rows = check(race, `Strecke ${index}`, problems);
+      const ghost = createRace(track, entries, RACE_SECONDS);
+      runRace(ghost);
+      const ghostRows = check(ghost, `Strecke ${index} (Geister)`, problems);
+      if (rows.every((row) => row.status === 'ziel')) allFinished++;
+      passesPerRace.push(rows.reduce((s, row) => s + row.overtakes, 0));
+      for (const row of rows) {
+        const s = teams[row.team.id];
+        if (row.status === 'ziel') s.finished++;
+        else s.reasons[row.status] = (s.reasons[row.status] ?? 0) + 1;
+        if (row.position === 1) s.wins++;
+        s.distance += row.distance;
+        s.overtakes += row.overtakes;
+        s.overtaken += row.overtaken;
+        s.contacts += row.contacts;
+        s.stops += row.stops;
+      }
+      for (const row of ghostRows) teams[row.team.id].ghost += row.distance;
+    });
+    const n = RACE_TRACKS.length;
+    for (const s of Object.values(teams)) for (const key of ['distance', 'ghost', 'overtakes', 'overtaken', 'contacts', 'stops']) s[key] /= n;
+    // contacts per car and race in the league: the first five generations against the last five
+    const trend = Object.fromEntries(league.teams.map(({ team, trainer }) => {
+      const values = trainer.history.map((h) => h.contactsMean).filter((v) => Number.isFinite(v));
+      return [team.id, { first: mean(values.slice(0, 5)), last: mean(values.slice(-5)), gens: values.length }];
+    }));
+    impacts.sort((a, b) => a - b);
+    const hits = {
+      count: impacts.length,
+      median: impacts.length ? impacts[impacts.length >> 1] : null,
+      max: impacts.length ? impacts[impacts.length - 1] : null,
+      hard: impacts.filter((v) => v >= HARD).length,
+    };
+    process.send({ seed, teams, allFinished, passesPerRace, hits, trend, problems, perGen, difficulty: league.difficulty, seconds: (Date.now() - t0) / 1000 });
+    process.exit(0);
+  });
+} else {
+  const seeds = arg('seeds', 3), gens = arg('gens', 60), first = arg('first', 4);
+  const queue = Array.from({ length: seeds }, (_, i) => first + i);
+  const results = [];
+  const workers = Math.max(1, Math.min(os.availableParallelism?.() ?? 2, seeds));
+  await new Promise((resolve) => {
+    let running = 0;
+    const launch = () => {
+      if (!queue.length) { if (!running) resolve(); return; }
+      const seed = queue.shift();
+      running++;
+      const child = fork(fileURLToPath(import.meta.url));
+      child.on('message', (r) => results.push(r));
+      child.on('exit', () => { running--; launch(); });
+      child.send({ seed, gens, save: text('save'), load: text('load') });
+    };
+    for (let i = 0; i < workers; i++) launch();
+  });
+  results.sort((a, b) => a.seed - b.seed);
+  const f = (v, d = 1) => (Number.isFinite(v) ? v.toFixed(d) : '-');
+  console.log(`Nachweis Verkehr: Liga über ${gens} Generationen in gemischten Gruppen zu 8, aufbauend auf ${FAHREN_GENS} Generationen "Fahren lernen" (bester Fahrer, ${FREEZE_DRIVER_GENS} Generationen eingefroren)`);
+  console.log(`Danach ${RACE_TRACKS.length} Rennen je Startwert mit Verkehr auf Kontrollstrecken, ${RACE_SECONDS} s, Startaufstellung gelost; dieselben Autos zum Vergleich als Geisterrennen.`);
+  console.log('Jedes Team wählt sein Auto in einem Qualifying auf zwei anderen Kontrollstrecken (Einzelfahrten). Werte je Rennen.\n');
+  console.log('Seed | Team      | im Ziel | Siege | Distanz  | als Geist | Kosten | Überholt | überholt worden | Kontakte | Stopps | Liga-Kontakte Gen 1-5 → letzte 5 | Ausfälle');
+  console.log('-----|-----------|---------|-------|----------|-----------|--------|----------|-----------------|----------|--------|----------------------------------|---------');
+  let passed = 0, problems = 0;
+  const allPasses = [];
+  for (const r of results) {
+    for (const team of TEAMS) {
+      const t = r.teams[team.id];
+      const trend = r.trend[team.id];
+      const reasons = Object.entries(t.reasons).map(([k, v]) => `${v}× ${k}`).join(', ') || '-';
+      const cost = t.ghost > 0 ? `${Math.round((1 - t.distance / t.ghost) * 100)} %` : '-';
+      console.log([
+        String(r.seed).padStart(4), team.name.padEnd(9), `${t.finished}/${RACE_TRACKS.length}`.padEnd(7), String(t.wins).padEnd(5),
+        `${Math.round(t.distance)} m`.padEnd(8), `${Math.round(t.ghost)} m`.padEnd(9), cost.padEnd(6),
+        f(t.overtakes).padEnd(8), f(t.overtaken).padEnd(15), f(t.contacts).padEnd(8), f(t.stops).padEnd(6),
+        `${f(trend.first)} → ${f(trend.last)}`.padEnd(32), reasons,
+      ].join(' | '));
+    }
+    const h = r.hits;
+    console.log(`     | Alle vier im Ziel: ${r.allFinished} von ${RACE_TRACKS.length} · Überholmanöver je Rennen: ${r.passesPerRace.join(', ')} · Schwierigkeit ${r.difficulty}`);
+    console.log(`     | Berührungen: ${h.count}, Annäherung Median ${f(h.median)} m/s, höchste ${f(h.max)} m/s, ${h.hard} mit ${HARD} m/s oder mehr`);
+    console.log(`     | Rechenzeit ${r.seconds.toFixed(0)} s${r.perGen === null ? '' : `, davon ${r.perGen.toFixed(1)} s je Liga-Generation`}`);
+    if (r.allFinished >= 1) passed++;
+    allPasses.push(...r.passesPerRace);
+    problems += r.problems.length;
+    for (const p of r.problems) console.log(`     ! ${p}`);
+  }
+  const passMean = mean(allPasses);
+  console.log(`\nSelbstprüfung von Rangliste, Zählern und Stints gegen die Simulation: ${problems === 0 ? 'ohne Abweichung' : `${problems} Abweichung(en)`}.`);
+  console.log(`Überholmanöver im Mittel aller ${allPasses.length} Rennen: ${f(passMean, 2)} je Rennen (gefordert: mindestens 1).`);
+  console.log(`${passed} von ${seeds} Startwerten mit mindestens einem Rennen, in dem alle vier ins Ziel kamen.`);
+  process.exit(passed === seeds && problems === 0 && passMean >= 1 ? 0 : 1);
+}
