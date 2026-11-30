@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { gridPose } from '../src/core/world.js';
 import { createRace, stepRace, runRace, standings, stintBars, qualify, raceCandidates, startQualifying, advanceQualifying } from '../src/core/race.js';
 import { DT, RULES_AUSDAUER } from '../src/core/rules.js';
 import { ENDURANCE } from '../src/core/endurance.js';
@@ -230,4 +231,57 @@ test('Qualifying ohne Kandidaten bei einem Team: dessen Wahl ist null', () => {
   const q = startQualifying([{ candidates: [], ...base }], [track], 100);
   while (!advanceQualifying(q, 1000)) { /* run */ }
   assert.deepEqual(q.picks, [null]);
+});
+
+test('Rennen mit Verkehr: eine Welt, Startaufstellung nach grid', () => {
+  const race = createRace(track, [entry('a', NEVER), entry('b', NEVER), entry('c', NEVER)], 100, { traffic: true, grid: [2, 0, 1] });
+  assert.equal(race.traffic, true);
+  const world = race.entries[0].world;
+  assert.ok(world.traffic);
+  race.entries.forEach((e, i) => { assert.equal(e.world, world); assert.equal(e.car, world.cars[i]); });
+  for (const [i, slot] of [[0, 2], [1, 0], [2, 1]]) {
+    const pose = gridPose(track, slot);
+    near(race.entries[i].car.state.x, pose.x, 1e-9);
+    near(race.entries[i].car.state.y, pose.y, 1e-9);
+  }
+  stepRace(race);
+  assert.equal(world.steps, 1, 'die gemeinsame Welt rückt je Schritt einmal vor');
+  assert.equal(createRace(track, [entry('a', NEVER), entry('b', NEVER)], 100).traffic, false);
+});
+
+test('Rangliste nach echter Position: Reihe 2 liegt am Start 10 m zurück', () => {
+  const race = createRace(track, [entry('hinten', NEVER), entry('vorn', NEVER)], 100, { traffic: true, grid: [2, 0] });
+  const rows = standings(race);
+  assert.deepEqual(rows.map((r) => r.team.id), ['vorn', 'hinten']);
+  assert.equal(rows[1].distance, 0, 'angezeigt wird nie weniger als 0');
+  near(rows[1].gap, 10, 1e-9);
+});
+
+test('Zeilen tragen Überholt und Kontakte, gleich den Werten der Autos', () => {
+  // a quicker car starts behind a slow one in the same lane
+  const race = createRace(track, [entry('schnell', NEVER, { throttle: 0.06 }), entry('langsam', NEVER)], 120, { traffic: true, grid: [2, 0] });
+  for (const e of race.entries) e.car.state.vx = 9;
+  runRace(race);
+  const rows = standings(race);
+  let events = 0;
+  for (const row of rows) {
+    const car = race.entries[row.index].car;
+    assert.equal(row.overtakes, car.overtakes);
+    assert.equal(row.overtaken, car.overtaken);
+    assert.equal(row.contacts, car.contacts);
+    events += car.overtakes + car.contacts;
+  }
+  assert.ok(events > 0, 'im Test passiert etwas');
+  assert.equal(rows.reduce((s, r) => s + r.overtakes, 0), rows.reduce((s, r) => s + r.overtaken, 0));
+});
+
+test('Geisterrennen unverändert: eigene Welten, keine Zähler', () => {
+  const race = start([entry('a', NEVER), entry('b', NEVER)], 50);
+  assert.notEqual(race.entries[0].world, race.entries[1].world);
+  runRace(race);
+  for (const row of standings(race)) {
+    assert.equal(row.overtakes, 0);
+    assert.equal(row.overtaken, 0);
+    assert.equal(row.contacts, 0);
+  }
 });
