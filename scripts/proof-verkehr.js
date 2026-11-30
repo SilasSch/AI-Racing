@@ -79,29 +79,39 @@ function check(race, where, problems) {
 /**
  * Counts passes and touches again, from where the cars are after each step, without the
  * counters of the simulation: a pass is a change of order on track between two cars less than
- * 50 m apart (one more than 5 m ahead), a touch begins when two cars on track are 3 m apart or
- * closer (contacts push them to exactly that) and ends once they are more than 3.5 m apart.
+ * 50 m apart (one more than 5 m ahead), a touch begins when two cars that drove in this step
+ * are 3 m apart or closer (contacts push them to exactly that) and ends once they are more
+ * than 3.5 m apart. A car may meet another and retire from the damage in the same step.
  */
 function createRecount(cars, lap) {
   const n = cars.length;
   const side = new Int8Array(n * n), touch = new Uint8Array(n * n);
   const passes = new Array(n).fill(0), passed = new Array(n).fill(0), touches = new Array(n).fill(0);
   const onTrack = (car) => car.alive && !car.pit;
+  const drove = new Uint8Array(n); // on track at the start of the step
   return {
     passes, passed, touches,
+    /** Before each step. */
+    begin() { cars.forEach((car, i) => { drove[i] = onTrack(car) ? 1 : 0; }); },
+    /** After each step. */
     step() {
       for (let i = 0; i < n; i++) {
         for (let j = i + 1; j < n; j++) {
           const a = cars[i], b = cars[j], k = i * n + j;
-          if (!onTrack(a) || !onTrack(b)) { side[k] = 0; continue; }
-          let d = (a.progress - b.progress) % lap;
-          if (d > lap / 2) d -= lap; else if (d < -lap / 2) d += lap;
-          if (Math.abs(d) >= 50) side[k] = 0;
-          else if (Math.abs(d) > 5) {
-            const now = Math.sign(d);
-            if (side[k] === -now) { if (now > 0) { passes[i]++; passed[j]++; } else { passes[j]++; passed[i]++; } }
-            side[k] = now;
+          // passes: both on track now
+          if (!onTrack(a) || !onTrack(b)) side[k] = 0;
+          else {
+            let d = (a.progress - b.progress) % lap;
+            if (d > lap / 2) d -= lap; else if (d < -lap / 2) d += lap;
+            if (Math.abs(d) >= 50) side[k] = 0;
+            else if (Math.abs(d) > 5) {
+              const now = Math.sign(d);
+              if (side[k] === -now) { if (now > 0) { passes[i]++; passed[j]++; } else { passes[j]++; passed[i]++; } }
+              side[k] = now;
+            }
           }
+          // touches: both drove in this step; a car that just pitted stands at the line
+          if (!drove[i] || !drove[j] || a.pit || b.pit) continue;
           const gap = Math.hypot(a.state.x - b.state.x, a.state.y - b.state.y);
           if (gap <= 3 + 1e-6) { if (!touch[k]) { touches[i]++; touches[j]++; } touch[k] = 1; }
           else if (gap > 3.5) touch[k] = 0;
@@ -146,7 +156,7 @@ if (process.send) {
       const race = createRace(track, entries, RACE_SECONDS, { traffic: true, grid: gridFor(seed, r, entries.length) });
       race.worlds[0].traffic.impacts = impacts;
       const recount = createRecount(race.entries.map((e) => e.car), track.length);
-      while (!race.done) { stepRace(race); recount.step(); }
+      while (!race.done) { recount.begin(); stepRace(race); recount.step(); }
       const rows = check(race, `Strecke ${index}`, problems);
       race.entries.forEach((entry, i) => {
         const car = entry.car, where = `Strecke ${index}, ${entry.team.id}`;
