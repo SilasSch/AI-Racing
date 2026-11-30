@@ -10,6 +10,7 @@ import { createChart } from './view-chart.js';
 import { updateGauges } from './gauges.js';
 import { initDrawMode } from './draw-mode.js';
 import { initProbe } from './probe.js';
+import { testReference } from '../core/reference.js';
 import { createLeague, advanceLeague, serializeLeague, restoreLeague, LEAGUE_POP_SIZE } from '../core/league.js';
 import { TEAMS } from '../core/teams.js';
 import { initRaceView, teamBadge } from './race-view.js';
@@ -121,7 +122,19 @@ function setSpeed(next) {
   carry = 0;
 }
 
+/** Options for the learning curve: pit stops in endurance modes, the perfect driver in "fahren". */
+function chartOpts() {
+  return { endurance: mode !== 'fahren', reference: mode === 'fahren' && trainer ? testReference(trainer) : null };
+}
+
+/** The net canvas describes the net it shows: inputs depend on the mode. */
+function describeNet() {
+  const inputs = (trainer?.sizes ?? [MODES[mode].rules.channels.length])[0];
+  $('cv-net').setAttribute('aria-label', `Neuronales Netz des führenden Autos: ${inputs} Eingaben, zwei Zwischenschichten, 2 Ausgaben`);
+}
+
 function updateStats() {
+  describeNet();
   $('stat-gen').textContent = String(trainer ? trainer.gen : 0);
   const level = Math.round((trainer ? trainer.difficulty : 0) * 10);
   $('stat-diff').textContent = String(level);
@@ -130,6 +143,9 @@ function updateStats() {
   [...meter.children].forEach((bar, i) => bar.classList.toggle('on', i < level));
   const test = trainer?.tests.at(-1);
   $('stat-test').textContent = test ? String(test.passed) : '–';
+  const reference = mode === 'fahren' && trainer ? testReference(trainer) : null;
+  $('stat-ref').hidden = !(reference && test);
+  if (reference && test) $('stat-ref').textContent = `Tempo ${Math.round((test.meanSpeed / reference) * 100)} % der Referenz`;
   const last = trainer?.history.at(-1);
   $('stat-stops').textContent = last && Number.isFinite(last.stops) ? fmt1(last.stops) : '–';
   $('btn-probe').disabled = !getChampion();
@@ -172,7 +188,7 @@ function bestDriver() {
 function onGeneration() {
   updateStats();
   $('mode-note').textContent = modeNote();
-  chart.update(trainer.history, trainer.tests, { endurance: mode !== 'fahren' });
+  chart.update(trainer.history, trainer.tests, chartOpts());
   renderLeague();
   document.dispatchEvent(new CustomEvent('rennlabor:league'));
   // A league state is about seven times as large as a single trainer's: save it less often.
@@ -208,7 +224,8 @@ function draw() {
   if (!trainer) {
     if (trackView.track !== null) trackView.setTrack(null);
     trackView.draw(null, -1);
-    netView.draw(MODES[mode].rules === RULES_AUSDAUER ? [15, 16, 16, 2] : [12, 16, 16, 2], null, null, null, MODES[mode].rules.channels);
+    const channels = MODES[mode].rules.channels;
+    netView.draw([channels.length, 16, 16, 2], null, null, null, channels);
     $('status').innerHTML = `Wähle unten, womit <strong>${MODES[mode].name}</strong> beginnt.`;
     return;
   }
@@ -295,7 +312,7 @@ function refresh() {
   }
   syncInputs();
   updateStats();
-  chart.update(trainer?.history ?? [], trainer?.tests ?? [], { endurance: mode !== 'fahren' });
+  chart.update(trainer?.history ?? [], trainer?.tests ?? [], chartOpts());
   setRunning(false);
   trackView.refresh();
   dirty = true;
@@ -377,7 +394,7 @@ function renderTeamPicker() {
         renderTeamPicker();
         syncInputs();
         updateStats();
-        chart.update(trainer.history, trainer.tests, { endurance: true });
+        chart.update(trainer.history, trainer.tests, chartOpts());
         dirty = true;
       });
       return button;

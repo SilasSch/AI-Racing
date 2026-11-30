@@ -118,12 +118,12 @@ test('widenDriver lehnt schmalere Schichten, andere Tiefe, andere Ausgaben und k
 });
 
 test('createTrainer mit drivers und größerem hidden startet aus dem verbreiterten Fahrer', () => {
-  const driver = randomGenome([12, 16, 16, 2], createRng(3));
-  const t = make({ hidden: [32, 32], drivers: { genomes: [driver], sizes: [12, 16, 16, 2], difficulty: 0.3 } });
-  assert.deepEqual(t.sizes, [15, 32, 32, 2]);
-  const expected = widenDriver(driver, [12, 16, 16, 2], [15, 32, 32, 2]);
+  const driver = randomGenome([13, 16, 16, 2], createRng(3));
+  const t = make({ hidden: [32, 32], drivers: { genomes: [driver], sizes: [13, 16, 16, 2], difficulty: 0.3 } });
+  assert.deepEqual(t.sizes, [16, 32, 32, 2]);
+  const expected = widenDriver(driver, [13, 16, 16, 2], [16, 32, 32, 2]);
   assert.deepEqual(bytes(t.genomes[0].subarray(0, expected.length)), bytes(expected));
-  assert.equal(make({ hidden: [8, 8], drivers: { genomes: [driver], sizes: [12, 16, 16, 2], difficulty: 0.3 } }), null);
+  assert.equal(make({ hidden: [8, 8], drivers: { genomes: [driver], sizes: [13, 16, 16, 2], difficulty: 0.3 } }), null);
 });
 
 test('testOffset verschiebt, in welcher Generation getestet wird', () => {

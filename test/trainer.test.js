@@ -15,7 +15,7 @@ test('Vorgaben', () => {
   const t = createTrainer();
   assert.equal(t.seed, 1);
   assert.equal(t.genomes.length, 60);
-  assert.deepEqual(t.sizes, [12, 16, 16, 2]);
+  assert.deepEqual(t.sizes, [13, 16, 16, 2]);
   assert.equal(t.gen, 0);
   assert.equal(t.difficulty, 0);
   assert.equal(t.champion, null);
@@ -40,7 +40,7 @@ test('runGeneration liefert die Statistik der Generation', () => {
   assert.equal(t.history.length, 1);
   assert.ok(s.best >= s.mean && s.mean >= 0);
   assert.ok(Number.isInteger(s.clean) && s.clean >= 0 && s.clean <= 3);
-  assert.equal(t.champion.length, 514);
+  assert.equal(t.champion.length, 530); // 13 inputs since the driver upgrade
 });
 
 test('advance in kleinen Schritten = runGeneration', () => {

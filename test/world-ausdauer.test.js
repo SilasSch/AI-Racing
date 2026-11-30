@@ -42,11 +42,11 @@ function race(strategy, opts = {}, over = {}) {
   return w;
 }
 
-test('Regelsatz ausdauer: 15 Kanäle, Wandkontakt als Schaden, Strategie-Netz', () => {
+test('Regelsatz ausdauer: 16 Kanäle, Wandkontakt als Schaden, Strategie-Netz', () => {
   assert.equal(RULES_AUSDAUER.id, 'ausdauer');
-  assert.equal(RULES_AUSDAUER.channels.length, 15);
-  assert.deepEqual(RULES_AUSDAUER.channels.slice(12).map((c) => c.type), ['grip', 'fuel', 'pace']);
-  assert.deepEqual(RULES_AUSDAUER.channels.slice(0, 12), RULES_FAHREN.channels);
+  assert.equal(RULES_AUSDAUER.channels.length, 16);
+  assert.deepEqual(RULES_AUSDAUER.channels.slice(13).map((c) => c.type), ['grip', 'fuel', 'pace']);
+  assert.deepEqual(RULES_AUSDAUER.channels.slice(0, 13), RULES_FAHREN.channels);
   assert.equal(RULES_AUSDAUER.wallContact, 'damage');
   assert.deepEqual(RULES_AUSDAUER.raceSeconds, [400, 560]);
   assert.deepEqual(RULES_AUSDAUER.strategy.sizes, STRATEGY_SIZES);
@@ -57,18 +57,18 @@ test('Regelsatz ausdauer: 15 Kanäle, Wandkontakt als Schaden, Strategie-Netz', 
 
 test('Genomlänge: Fahrer plus Strategie, im Modus fahren nur der Fahrer', () => {
   assert.equal(genomeLengthFor(RULES_AUSDAUER, sizes), genomeLength(sizes) + genomeLength(STRATEGY_SIZES));
-  assert.equal(genomeLengthFor(RULES_FAHREN, [12, 16, 16, 2]), 514);
+  assert.equal(genomeLengthFor(RULES_FAHREN, [13, 16, 16, 2]), 530);
 });
 
 test('sense liefert Haftung, Tankanteil, Tempovorgabe', () => {
   const car = createCar(track.start);
-  const out = new Float32Array(15);
+  const out = new Float32Array(16);
   const cond = createCondition(ENDURANCE);
   cond.fuel = ENDURANCE.tank / 4; cond.pace = 0.6;
   sense(track, car, RULES_AUSDAUER, CAR, out, cond, { grip: 0.8, power: 1, mass: 1000 });
-  near(out[12], 0.8, 1e-6); near(out[13], 0.25, 1e-6); near(out[14], 0.6, 1e-6);
+  near(out[13], 0.8, 1e-6); near(out[14], 0.25, 1e-6); near(out[15], 0.6, 1e-6);
   sense(track, car, RULES_AUSDAUER, CAR, out);
-  assert.deepEqual([out[12], out[13], out[14]], [1, 0, 1]);
+  assert.deepEqual([out[13], out[14], out[15]], [1, 0, 1]);
 });
 
 test('leerer Tank ist sofort Ausfall: kein Ausrollen, keine Rettung in der Box', () => {
@@ -234,10 +234,10 @@ test('untilLap endet an der Linie ohne Stopp', () => {
 
 test('Autos beeinflussen sich nicht, und gleiche Eingabe gibt gleiches Ergebnis', () => {
   const rng = createRng(21);
-  const len = genomeLengthFor(RULES_AUSDAUER, [15, 16, 16, 2]);
+  const len = genomeLengthFor(RULES_AUSDAUER, [16, 16, 16, 2]);
   const make = () => { const g = randomGenome([len - 1, 1], rng); return g.slice(0, len); };
   const a = make(), b = make();
-  const s = [15, 16, 16, 2];
+  const s = [16, 16, 16, 2];
   const both = createWorld(track, RULES_AUSDAUER, CAR, s, [a, b], { seconds: 60 });
   const alone = createWorld(track, RULES_AUSDAUER, CAR, s, [a], { seconds: 60 });
   const again = createWorld(track, RULES_AUSDAUER, CAR, s, [a], { seconds: 60 });
@@ -250,7 +250,7 @@ test('Autos beeinflussen sich nicht, und gleiche Eingabe gibt gleiches Ergebnis'
 
 test('nie NaN: 200 Zufallsgenome fahren ein Rennen', () => {
   const rng = createRng(33);
-  const s = [15, 16, 16, 2];
+  const s = [16, 16, 16, 2];
   const len = genomeLengthFor(RULES_AUSDAUER, s);
   const genomes = Array.from({ length: 200 }, () => { const g = new Float32Array(len); for (let i = 0; i < len; i++) g[i] = rng.normal() * 0.6; return g; });
   const w = createWorld(track, RULES_AUSDAUER, CAR, s, genomes, { seconds: 200 });

@@ -11,6 +11,7 @@
     "proof": "node scripts/proof.js",
     "proof:ausdauer": "node scripts/proof-ausdauer.js",
     "proof:teams": "node scripts/proof-teams.js",
+    "proof:fahrer": "node scripts/proof-fahrer.js",
     "smoke": "node scripts/smoke.cjs"
   }
 }

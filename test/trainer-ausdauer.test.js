@@ -9,10 +9,10 @@ import { createRng } from '../src/core/rng.js';
 const small = (seed = 1, extra = {}) => createTrainer({ seed, rules: RULES_AUSDAUER, evo: { popSize: 8 }, ...extra });
 const bytes = (g) => Array.from(new Uint8Array(g.buffer, g.byteOffset, g.byteLength));
 
-test('Ausdauer-Trainer: Genom = Fahrer [15,16,16,2] + Strategie [7,8,4]', () => {
+test('Ausdauer-Trainer: Genom = Fahrer [16,16,16,2] + Strategie [7,8,4]', () => {
   const t = small();
-  assert.deepEqual(t.sizes, [15, 16, 16, 2]);
-  const expected = genomeLength([15, 16, 16, 2]) + genomeLength(STRATEGY_SIZES);
+  assert.deepEqual(t.sizes, [16, 16, 16, 2]);
+  const expected = genomeLength([16, 16, 16, 2]) + genomeLength(STRATEGY_SIZES);
   for (const g of t.genomes) assert.equal(g.length, expected);
   assert.ok(t.genomes[0].slice(genomeLength(t.sizes)).some((v) => v !== 0), 'Strategie-Gewichte sind zufällig');
   assert.equal(ruleSet('ausdauer'), RULES_AUSDAUER);

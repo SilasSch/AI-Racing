@@ -174,6 +174,10 @@ Nur Größen, die ein Auto selbst messen könnte:
 
 Stufe 1: 12 Eingaben → 16 → 16 → 2. Feedforward, `tanh`, kein Gedächtnis.
 
+> Stand nach „Fahrer verbessern“: ein 13. Eingang, die Zeit bis zur Wand geradeaus beim
+> aktuellen Tempo (aus Strahl und Tempo berechnet, bis 4 s). Ab Stufe 2 also 16 Eingänge.
+> Einzelheiten in `docs/fahrer-nachweis.md`.
+
 ### 6.5 Wandkontakt
 
 - **Stufe 1:** Wandkontakt beendet den Lauf dieses Autos. Die bis dahin gefahrene

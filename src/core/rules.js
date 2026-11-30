@@ -29,6 +29,9 @@ export const RULES_FAHREN = {
     { type: 'speed' },
     { type: 'slip' },
     { type: 'steer' },
+    // Seconds until the wall straight ahead at the current speed. Computed from the
+    // forward ray and the speed, so still only what the car measures itself.
+    { type: 'ttc' },
   ],
 };
 

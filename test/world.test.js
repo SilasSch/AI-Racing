@@ -20,17 +20,17 @@ function constantGenome(steer, throttle) {
   return g;
 }
 
-test('Regelsatz: 12 Kanäle, 9 Strahlen', () => {
-  assert.equal(RULES_FAHREN.channels.length, 12);
+test('Regelsatz: 13 Kanäle, 9 Strahlen', () => {
+  assert.equal(RULES_FAHREN.channels.length, 13);
   assert.equal(RULES_FAHREN.channels.filter((c) => c.type === 'ray').length, 9);
   assert.equal(RULES_FAHREN.wallContact, 'fatal');
   near(DT, 1 / 30, 1e-12);
 });
 
-test('sense: 12 Werte in [-1,1], Strahl nach vorn sieht weiter als die seitlichen', () => {
+test('sense: 13 Werte in [-1,1], Strahl nach vorn sieht weiter als die seitlichen', () => {
   const car = createCar(track.start);
   car.vx = 40; car.vy = -3; car.steer = 0.25;
-  const out = new Float32Array(12);
+  const out = new Float32Array(13);
   sense(track, car, RULES_FAHREN, CAR, out);
   for (const v of out) assert.ok(v >= -1 && v <= 1 && Number.isFinite(v));
   // rays report sqrt(distance / range): fine resolution close to a wall

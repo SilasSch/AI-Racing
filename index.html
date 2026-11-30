@@ -114,6 +114,7 @@ button.primary { background: var(--btn); color: var(--btn-ink); border-color: va
 .eyebrow { font-size: 12.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .08em; color: var(--ink-2); }
 .num { font-size: 30px; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
 .num small { font-size: 16px; font-weight: 600; color: var(--ink-2); }
+.sub { font-size: 12.5px; color: var(--ink-2); margin-top: 4px; font-variant-numeric: tabular-nums; }
 .meter { display: grid; grid-template-columns: repeat(10, 1fr); gap: 2px; margin-top: 6px; }
 .meter i { height: 6px; background: var(--line); border-radius: 1px; }
 .meter i.on { background: var(--ink); }
@@ -308,7 +309,7 @@ th { font-weight: 600; color: var(--ink-2); }
           <div class="tiles" id="tiles">
             <div class="tile"><div class="eyebrow">Generation</div><div class="num" id="stat-gen">0</div></div>
             <div class="tile"><div class="eyebrow">Schwierigkeit</div><div class="num"><span id="stat-diff">0</span><small> / 10</small></div><div class="meter" id="diff-meter" aria-hidden="true"></div></div>
-            <div class="tile"><div class="eyebrow">Teststrecken</div><div class="num"><span id="stat-test">–</span><small> / 20</small></div></div>
+            <div class="tile"><div class="eyebrow">Teststrecken</div><div class="num"><span id="stat-test">–</span><small> / 20</small></div><div class="sub" id="stat-ref" hidden></div></div>
             <div class="tile" id="tile-stops" hidden><div class="eyebrow" title="Boxenstopps des besten Autos je Rennen, letzte Generation">Stopps</div><div class="num" id="stat-stops">–</div></div>
           </div>
           <div class="gauges" id="gauges" hidden>
@@ -326,7 +327,7 @@ th { font-weight: 600; color: var(--ink-2); }
           </div>
           <div class="panel-pad">
             <h2>Netz des führenden Autos</h2>
-            <canvas id="cv-net" role="img" aria-label="Neuronales Netz des führenden Autos: 12 Eingaben, zwei Zwischenschichten, 2 Ausgaben"></canvas>
+            <canvas id="cv-net" role="img" aria-label="Neuronales Netz des führenden Autos: 13 Eingaben, zwei Zwischenschichten, 2 Ausgaben"></canvas>
             <p class="muted" style="font-size:13.5px">Links, was das Auto misst. Rechts, was es tut. Rot heißt positiv, blau negativ, kräftige Linien sind starke Verbindungen.</p>
             <p class="muted" id="champion-note" style="font-size:13.5px;border-top:1px solid var(--line);padding-top:12px">Die Kachel „Teststrecken“ zeigt immer das neueste beste Auto. Der Wert schwankt, weil jede Generation ihr bestes Auto auf nur drei Strecken kürt. Probefahrten und gezeichnete Strecken fährt das Auto mit dem bisher besten Testergebnis.</p>
           </div>
@@ -362,9 +363,9 @@ th { font-weight: 600; color: var(--ink-2); }
         <div><h3>Was ein Stopp kostet</h3><p>14 Sekunden für die Durchfahrt, dazu bis zu 7 Sekunden Tanken, 6 Sekunden für Reifen und bis zu 20 Sekunden Reparatur. Ein Tank reicht etwa drei Runden, ein Rennen dauert knapp sieben bis gut neun Minuten. Gewertet wird die Distanz.</p></div>
       </section>
       <section class="explain" id="explain-fahren" aria-label="Erklärung">
-        <div><h3>Was ein Auto sieht</h3><p>Neun Abstände zur Wand, sein Tempo, wie stark es seitlich rutscht und seinen Lenkwinkel. Keine Karte, keine Position, keine Kurve voraus.</p></div>
+        <div><h3>Was ein Auto sieht</h3><p>Neun Abstände zur Wand, sein Tempo, wie stark es seitlich rutscht, seinen Lenkwinkel und wie viele Sekunden es bei diesem Tempo noch bis zur Wand voraus hat. Keine Karte, keine Position, keine Kurve voraus.</p></div>
         <div><h3>Wie gelernt wird</h3><p>Jede Generation fährt drei frisch erzeugte Strecken. Wer in 45 Sekunden am weitesten kommt, gibt seine Gewichte weiter. Wandkontakt beendet die Fahrt.</p></div>
-        <div><h3>Woran man Übertragung erkennt</h3><p>Alle fünf Generationen fährt das beste Auto 20 Teststrecken, die im Training nie vorkommen, von leicht bis schwer. Die orange Linie zeigt, was vom Gelernten dort ankommt.</p></div>
+        <div><h3>Woran man Übertragung erkennt</h3><p>Alle fünf Generationen fährt das beste Auto 20 Teststrecken, die im Training nie vorkommen, von leicht bis schwer. Die orange Linie zeigt, was vom Gelernten dort ankommt. Die gestrichelte Linie im Tempo-Feld ist ein perfekter Fahrer auf der Mittellinie mit demselben Auto.</p></div>
       </section>
     </div>
   </main>

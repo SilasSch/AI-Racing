@@ -19,7 +19,7 @@ function niceStep(span, target) {
 }
 
 export function createChart(svg, tip, table) {
-  let history = [], tests = [], geometry = null, endurance = false;
+  let history = [], tests = [], geometry = null, endurance = false, reference = null;
 
   function render() {
     const width = Math.max(300, svg.parentElement.clientWidth);
@@ -34,6 +34,7 @@ export function createChart(svg, tip, table) {
 
     const topA = PAD.top, topB = topA + PANEL.a + PANEL.gap, topC = topB + PANEL.b + PANEL.gap;
     let maxSpeed = 60;
+    if (reference) maxSpeed = Math.max(maxSpeed, reference * KMH);
     for (const h of history) maxSpeed = Math.max(maxSpeed, h.best * KMH);
     for (const t of tests) maxSpeed = Math.max(maxSpeed, t.meanSpeed * KMH);
     const stepA = niceStep(maxSpeed, 4);
@@ -60,6 +61,11 @@ export function createChart(svg, tip, table) {
     for (let v = 0; v <= maxSpeed + 1e-9; v += stepA) {
       line(x0, yA(v), x1, yA(v), v === 0 ? 'axis' : 'gridline');
       text(x0 - 8, yA(v) + 4, fmt(v), '', 'end');
+    }
+    if (reference) {
+      const y = yA(reference * KMH);
+      line(x0, y, x1, y, 'goal');
+      text(x1, y - 6, `perfekter Fahrer ${fmt(reference * KMH)} km/h`, '', 'end');
     }
     // panel B
     text(x0, topB - 8, endurance ? 'Boxenstopps je Rennen, bestes Auto (Ring: mindestens ein Ausfall)' : 'Unbekannte Strecken geschafft, von 20', 'title');
@@ -219,9 +225,14 @@ export function createChart(svg, tip, table) {
   return {
     /**
      * @param {object[]} nextHistory GenStats per generation  @param {object[]} nextTests test results
-     * @param {{endurance?: boolean}} [opts] endurance: the middle panel shows pit stops
+     * @param {{endurance?: boolean, reference?: number|null}} [opts] endurance: the middle panel shows
+     *   pit stops; reference: a perfect driver's test speed in m/s, drawn as a dashed line
      */
-    update(nextHistory, nextTests, opts = {}) { history = nextHistory; tests = nextTests; endurance = Boolean(opts.endurance); hide(); render(); },
+    update(nextHistory, nextTests, opts = {}) {
+      history = nextHistory; tests = nextTests; endurance = Boolean(opts.endurance);
+      reference = Number.isFinite(opts.reference) ? opts.reference : null;
+      hide(); render();
+    },
     resize() { render(); },
   };
 }

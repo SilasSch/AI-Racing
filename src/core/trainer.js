@@ -96,6 +96,28 @@ function resetAccumulators(trainer) {
   }
 }
 
+const TTC_INDEX = 12; // where the time-to-wall input sits in every rule set that has it
+
+/**
+ * Inserts an input with weight zero at position `at` into the driver net at the start of
+ * `genome`. Whatever follows the driver net (a strategy net) is kept as it is.
+ * The driver computes exactly what it computed before, whatever the new input says.
+ */
+export function insertInput(genome, sizes, at) {
+  const nin = sizes[0], hidden = sizes[1];
+  const oldFirst = (nin + 1) * hidden;
+  const out = new Float32Array(genome.length + hidden);
+  let p = 0, q = 0;
+  for (let j = 0; j < hidden; j++) {
+    for (let i = 0; i <= nin; i++) { // nin weights and the bias
+      if (i === at) q++; // the new input's weight stays 0
+      out[q++] = genome[p++];
+    }
+  }
+  out.set(genome.subarray(oldFirst), q);
+  return out;
+}
+
 /**
  * A driver net with more inputs and wider hidden layers that computes exactly what the
  * original computes: old weights stay where they belong, everything new starts at zero.
@@ -254,7 +276,7 @@ function finishGeneration(trainer) {
   const hasElite = trainer.gen > 1 && trainer.evo.elites > 0;
   const stats = {
     gen: trainer.gen,
-    best: fitness[best] / seconds, // average speed in m/s
+    best: fitness[best] / seconds, // average speed of the best car in m/s
     mean: sum / count / seconds,
     difficulty: trainer.difficulty, // difficulty this generation was driven at
     seconds, // driving time per track in this generation
@@ -421,9 +443,16 @@ export function restoreTrainer(data, overrides) {
     if (!isCount(trackSeed)) return null;
     const testOffset = data.testOffset ?? 0;
     if (!isCount(testOffset)) return null;
-    const { sizes, evo, spec } = data;
+    const { evo, spec } = data;
+    const sizes = Array.isArray(data.sizes) ? [...data.sizes] : data.sizes; // a copy: migration changes it
     if (!Array.isArray(sizes) || sizes.length < 2 || !sizes.every((s) => Number.isInteger(s) && s > 0)) return null;
-    if (sizes[0] !== rules.channels.length || sizes[sizes.length - 1] !== 2) return null;
+    if (sizes[sizes.length - 1] !== 2) return null;
+    // States saved before the time-to-wall input existed have one input less; their
+    // drivers get it with weight zero and drive exactly as before.
+    const migrate = sizes[0] === rules.channels.length - 1 && rules.channels[TTC_INDEX]?.type === 'ttc';
+    if (sizes[0] !== rules.channels.length && !migrate) return null;
+    const savedSizes = [...sizes];
+    if (migrate) sizes[0] = rules.channels.length;
     if (!evo || typeof evo !== 'object' || !spec || typeof spec !== 'object') return null;
     for (const key of Object.keys(EVO_DEFAULTS)) if (!isNumber(evo[key])) return null;
     for (const key of Object.keys(CAR)) if (!isNumber(spec[key])) return null;
@@ -434,21 +463,25 @@ export function restoreTrainer(data, overrides) {
     if (!Array.isArray(data.history) || !Array.isArray(data.tests)) return null;
     if (!Array.isArray(data.genomes) || data.genomes.length !== evo.popSize || evo.popSize < 1) return null;
 
-    const length = genomeLengthFor(rules, sizes);
+    const savedLength = genomeLengthFor(rules, savedSizes);
+    const load = (text) => {
+      const genome = decode(text, savedLength);
+      return genome && migrate ? insertInput(genome, savedSizes, TTC_INDEX) : genome;
+    };
     const genomes = [];
     for (const text of data.genomes) {
-      const genome = decode(text, length);
+      const genome = load(text);
       if (!genome) return null;
       genomes.push(genome);
     }
     let champion = null;
     if (data.champion !== null) {
-      champion = decode(data.champion, length);
+      champion = load(data.champion);
       if (!champion) return null;
     }
     let proven = null;
     if (data.proven !== null && data.proven !== undefined) {
-      const genome = decode(data.proven.genome, length);
+      const genome = load(data.proven.genome);
       if (!genome || !isCount(data.proven.passed) || !isCount(data.proven.gen)) return null;
       proven = { genome, passed: data.proven.passed, gen: data.proven.gen };
     }
