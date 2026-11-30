@@ -7,6 +7,7 @@ import { locate, wallDistance } from './track.js';
 import { genomeLength } from './net.js';
 import { createCondition, carCondition, wearAndBurn, hitWall, pitDuration } from './endurance.js';
 import { strategyInput, decide } from './strategy.js';
+import { resolveContacts } from './traffic.js';
 
 /** Length of a genome under `rules`: the driver net, plus the strategy net if the rules have one. */
 export function genomeLengthFor(rules, sizes) {
@@ -116,6 +117,7 @@ export function createTrafficWorld(track, entries, opts = {}) {
   const cars = entries.map((e, i) => {
     const pose = gridPose(track, opts.grid ? opts.grid[i] : i);
     const car = makeCar(track, pose, e.genome, e.rules, e.spec, e.sizes);
+    car.id = i; // index in the world, for the pair tables
     car.gridOffset = pose.offset;
     car.progress = pose.offset;
     car.stallMark = pose.offset;
@@ -297,6 +299,9 @@ function stepTraffic(world) {
     car.command[1] = out[1];
   }
   for (const car of active) move(world, car, car.command[0], car.command[1]);
+  resolveContacts(active, world.traffic.touching, cars.length);
+  // A car pushed into the wall by another one meets the wall now.
+  for (const car of active) hitWall(car.cond, car.state, world.track, car.rules.carRadius, car.rules.endurance);
   let alive = 0;
   for (const car of cars) {
     if (!car.alive) continue;
