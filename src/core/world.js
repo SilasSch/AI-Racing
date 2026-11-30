@@ -7,7 +7,7 @@ import { locate, wallDistance } from './track.js';
 import { genomeLength } from './net.js';
 import { createCondition, carCondition, wearAndBurn, hitWall, pitDuration } from './endurance.js';
 import { strategyInput, decide } from './strategy.js';
-import { resolveContacts } from './traffic.js';
+import { pitExitClear, resolveContacts, trackOvertakes } from './traffic.js';
 
 /** Length of a genome under `rules`: the driver net, plus the strategy net if the rules have one. */
 export function genomeLengthFor(rules, sizes) {
@@ -292,6 +292,7 @@ function stepEndurance(world) {
 function stepTraffic(world) {
   const cars = world.cars;
   const active = cars.filter((car) => car.alive && !car.pit);
+  const pitting = cars.filter((car) => car.alive && car.pit);
   for (const car of active) {
     const out = think(world, car, active.length > 1 ? active.filter((o) => o !== car) : undefined);
     car.command = car.command ?? new Float32Array(2);
@@ -302,13 +303,12 @@ function stepTraffic(world) {
   resolveContacts(active, world.traffic.touching, cars.length);
   // A car pushed into the wall by another one meets the wall now.
   for (const car of active) hitWall(car.cond, car.state, world.track, car.rules.carRadius, car.rules.endurance);
+  for (const car of active) bookkeep(world, car);
+  // Cars in the pit last, so the light sees every car where it is now, one that just left too.
+  for (const car of pitting) stepPit(world, car, pitExitClear(world, car));
+  trackOvertakes(world);
   let alive = 0;
-  for (const car of cars) {
-    if (!car.alive) continue;
-    if (car.pit) stepPit(world, car, true);
-    else bookkeep(world, car);
-    if (car.alive) alive++;
-  }
+  for (const car of cars) if (car.alive) alive++;
   world.steps++;
   world.time = world.steps * DT;
   if (alive === 0) world.done = true;

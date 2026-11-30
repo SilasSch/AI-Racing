@@ -3,6 +3,10 @@
 
 export const CAR_RADIUS = 1.5; // metres
 export const RESTITUTION = 0.3; // share of the closing speed that bounces back
+export const PIT_EXIT_BEFORE = 60; // metres before the line a coming car holds the pit exit
+export const PIT_EXIT_AFTER = 10; // metres after the line
+export const PASS_WINDOW = 50; // metres: only cars this close can pass each other
+export const PASS_MARGIN = 5; // metres one car must be ahead before the order counts
 
 /**
  * Distance along a ray to the first other car it meets, at most `range`.
@@ -96,4 +100,53 @@ function setVelocity(s, v) {
   const c = Math.cos(s.heading), si = Math.sin(s.heading);
   s.vx = v.x * c + v.y * si;
   s.vy = -v.x * si + v.y * c;
+}
+
+/**
+ * The pit exit light: green when no other car on track is in the 60 m before the line or
+ * the 10 m after it. Cars in the pit and retired cars do not count.
+ */
+export function pitExitClear(world, car) {
+  const track = world.track;
+  const n = track.n;
+  for (const other of world.cars) {
+    if (other === car || !other.alive || other.pit) continue;
+    const at = ((((other.index - track.start.index) % n) + n) % n) * world.spacing;
+    if (at <= PIT_EXIT_AFTER || track.length - at <= PIT_EXIT_BEFORE) return false;
+  }
+  return true;
+}
+
+/**
+ * Counts passes on track. For each pair the order is the sign of their distance along the
+ * track, folded into half a lap; it is known only while they are less than 50 m apart and
+ * changes only once one is more than 5 m ahead, so running side by side counts nothing.
+ * A change of a known order is a pass. A pair with a car in the pit or retired forgets it.
+ */
+export function trackOvertakes(world) {
+  const cars = world.cars;
+  const n = cars.length;
+  const lap = world.track.length;
+  const order = world.traffic.order;
+  for (let i = 0; i < n; i++) {
+    const a = cars[i];
+    const aOn = a.alive && !a.pit;
+    for (let j = i + 1; j < n; j++) {
+      const b = cars[j];
+      const key = i * n + j;
+      if (!aOn || !b.alive || b.pit) { order[key] = 0; continue; }
+      const d = a.progress - b.progress;
+      const r = d - lap * Math.round(d / lap);
+      const gap = r < 0 ? -r : r;
+      if (gap >= PASS_WINDOW) { order[key] = 0; continue; }
+      if (gap <= PASS_MARGIN) continue;
+      const side = r > 0 ? 1 : -1;
+      if (order[key] === -side) {
+        const ahead = side > 0 ? a : b, behind = side > 0 ? b : a;
+        ahead.overtakes++;
+        behind.overtaken++;
+      }
+      order[key] = side;
+    }
+  }
 }
