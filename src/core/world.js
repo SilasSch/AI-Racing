@@ -7,7 +7,7 @@ import { locate, wallDistance } from './track.js';
 import { genomeLength } from './net.js';
 import { createCondition, carCondition, wearAndBurn, hitWall, pitDuration } from './endurance.js';
 import { strategyInput, decide } from './strategy.js';
-import { pitExitClear, resolveContacts, trackOvertakes } from './traffic.js';
+import { nearbyCars, pitExitClear, resolveContacts, trackOvertakes } from './traffic.js';
 
 /** Length of a genome under `rules`: the driver net, plus the strategy net if the rules have one. */
 export function genomeLengthFor(rules, sizes) {
@@ -128,7 +128,7 @@ export function createTrafficWorld(track, entries, opts = {}) {
   });
   const world = makeWorld(track, rules, entries[0].spec, entries[0].sizes, cars, opts);
   const n = cars.length;
-  world.traffic = { touching: new Uint8Array(n * n), order: new Int8Array(n * n) };
+  world.traffic = { touching: new Uint8Array(n * n), order: new Int8Array(n * n), active: [], pitting: [] };
   return world;
 }
 
@@ -291,10 +291,17 @@ function stepEndurance(world) {
  */
 function stepTraffic(world) {
   const cars = world.cars;
-  const active = cars.filter((car) => car.alive && !car.pit);
-  const pitting = cars.filter((car) => car.alive && car.pit);
+  const { active, pitting } = world.traffic;
+  active.length = 0;
+  pitting.length = 0;
+  for (const car of cars) {
+    if (!car.alive) continue;
+    if (car.pit) pitting.push(car);
+    else active.push(car);
+  }
+  nearbyCars(active, world.rules.rayRange);
   for (const car of active) {
-    const out = think(world, car, active.length > 1 ? active.filter((o) => o !== car) : undefined);
+    const out = think(world, car, car.near);
     car.command = car.command ?? new Float32Array(2);
     car.command[0] = out[0];
     car.command[1] = out[1];
@@ -302,7 +309,11 @@ function stepTraffic(world) {
   for (const car of active) move(world, car, car.command[0], car.command[1]);
   resolveContacts(active, world.traffic.touching, cars.length);
   // A car pushed into the wall by another one meets the wall now.
-  for (const car of active) hitWall(car.cond, car.state, world.track, car.rules.carRadius, car.rules.endurance);
+  for (const car of active) {
+    if (!car.pushed) continue;
+    car.pushed = false;
+    hitWall(car.cond, car.state, world.track, car.rules.carRadius, car.rules.endurance);
+  }
   for (const car of active) bookkeep(world, car);
   // Cars in the pit last, so the light sees every car where it is now, one that just left too.
   for (const car of pitting) stepPit(world, car, pitExitClear(world, car));

@@ -34,7 +34,7 @@ const e0 = performance.now();
 for (let i = 0; i < 10; i++) runGeneration(endurance);
 console.log(`ms/Generation Ausdauer: ${Math.round((performance.now() - e0) / 10)} (10 Generationen ab trainierten Fahrern)`);
 
-// 4) A league of four teams from the same driver.
+// 4) A league of four teams from the same driver, racing in mixed heats of eight in traffic.
 const league = createLeague({ seed: 1, driver: { genome: trainer.champion, sizes: trainer.sizes, difficulty: trainer.difficulty } });
 const l0 = performance.now();
 for (let i = 0; i < 3; i++) runLeagueGeneration(league);

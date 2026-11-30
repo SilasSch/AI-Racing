@@ -11,16 +11,18 @@ export const PASS_MARGIN = 5; // metres one car must be ahead before the order c
 /**
  * Distance along a ray to the first other car it meets, at most `range`.
  * @param {{state:{x:number,y:number}}[]} others
+ * @param {{d:number, hit:object|null}} [out] filled and returned, so a caller can reuse it
  * @returns {{d:number, hit:object|null}} hit: the car met first, or null
  */
-export function rayToCars(x, y, angle, range, others) {
+export function rayToCars(x, y, angle, range, others, out = { d: 0, hit: null }) {
   const dx = Math.cos(angle), dy = Math.sin(angle);
   const r2 = CAR_RADIUS * CAR_RADIUS;
   let best = range, hit = null;
-  for (const other of others) {
+  for (let k = 0; k < others.length; k++) {
+    const other = others[k];
     const mx = x - other.state.x, my = y - other.state.y;
     const c = mx * mx + my * my - r2;
-    if (c <= 0) return { d: 0, hit: other }; // the ray starts inside another car
+    if (c <= 0) { best = 0; hit = other; break; } // the ray starts inside another car
     const b = mx * dx + my * dy;
     if (b >= 0) continue; // the car lies behind
     const disc = b * b - c;
@@ -28,7 +30,32 @@ export function rayToCars(x, y, angle, range, others) {
     const t = -b - Math.sqrt(disc);
     if (t < best) { best = t; hit = other; }
   }
-  return { d: best, hit };
+  out.d = best;
+  out.hit = hit;
+  return out;
+}
+
+/**
+ * Fills `car.near` of every car with the other cars its rays could reach: those within
+ * `range` plus a car's radius. Keeps the order of `cars`.
+ */
+export function nearbyCars(cars, range) {
+  const reach = range + CAR_RADIUS;
+  const reach2 = reach * reach;
+  for (const car of cars) {
+    if (car.near) car.near.length = 0;
+    else car.near = [];
+  }
+  for (let p = 0; p < cars.length; p++) {
+    const a = cars[p];
+    for (let q = p + 1; q < cars.length; q++) {
+      const b = cars[q];
+      const dx = b.state.x - a.state.x, dy = b.state.y - a.state.y;
+      if (dx * dx + dy * dy > reach2) continue;
+      a.near.push(b);
+      b.near.push(a);
+    }
+  }
 }
 
 /** Speed of `other` in the direction `heading` (m/s). */
@@ -53,8 +80,9 @@ export function resolveContacts(cars, touching, n) {
       const b = cars[q];
       const key = Math.min(a.id, b.id) * n + Math.max(a.id, b.id);
       const dx = b.state.x - a.state.x, dy = b.state.y - a.state.y;
-      const dist = Math.hypot(dx, dy);
-      if (dist >= reach) { touching[key] = 0; continue; }
+      const d2 = dx * dx + dy * dy;
+      if (d2 >= reach * reach) { touching[key] = 0; continue; }
+      const dist = Math.sqrt(d2);
       let nx, ny;
       if (dist < 1e-6) { // on top of each other: part them sideways to a's heading
         nx = -Math.sin(a.state.heading); ny = Math.cos(a.state.heading);
@@ -65,6 +93,8 @@ export function resolveContacts(cars, touching, n) {
       const push = (reach - dist) / (wa + wb);
       a.state.x -= nx * push * wa; a.state.y -= ny * push * wa;
       b.state.x += nx * push * wb; b.state.y += ny * push * wb;
+      a.pushed = true; // may now be in the wall
+      b.pushed = true;
 
       const va = worldVelocity(a.state), vb = worldVelocity(b.state);
       const closing = (vb.x - va.x) * nx + (vb.y - va.y) * ny; // < 0: moving towards each other

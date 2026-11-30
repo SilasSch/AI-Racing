@@ -68,6 +68,11 @@ function currentTrainer() {
   return trainers[mode];
 }
 let trainer = currentTrainer();
+
+/** The world the track shows: the trainer's own, or in team mode the league's top heat. */
+function shownWorld() {
+  return mode === 'teams' ? league.heats[0] : trainer.world;
+}
 let running = false;
 let speed = '1';
 let carry = 0; // simulated seconds not yet turned into steps
@@ -109,7 +114,7 @@ function step(steps) {
 
 function setRunning(next) {
   running = Boolean(next && trainer);
-  const begun = trainer && (trainer.gen > 0 || trainer.world.steps > 0);
+  const begun = trainer && (trainer.gen > 0 || shownWorld().steps > 0);
   $('btn-start').textContent = running ? 'Pause' : begun ? 'Weiter' : 'Start';
   $('btn-start').disabled = !trainer;
   if (!running) save();
@@ -229,12 +234,12 @@ function draw() {
     $('status').innerHTML = `Wähle unten, womit <strong>${MODES[mode].name}</strong> beginnt.`;
     return;
   }
-  const world = trainer.world;
+  const world = shownWorld();
   if (trackView.track !== world.track) trackView.setTrack(world.track);
   const leader = leaderOf(world);
   trackView.draw(world, leader);
   const car = world.cars[leader];
-  netView.draw(trainer.sizes, car?.genome ?? null, car?.input ?? null, car?.scratch ?? null, trainer.rules.channels);
+  netView.draw(car?.sizes ?? trainer.sizes, car?.genome ?? null, car?.input ?? null, car?.scratch ?? null, trainer.rules.channels);
   if (mode !== 'fahren') {
     $('gauges-title').textContent = 'Führendes Auto';
     updateGauges(car ?? null, trainer.rules);
@@ -251,7 +256,7 @@ function frame(now) {
   } else if (running && trainer) {
     if (speed === 'max') {
       const start = performance.now();
-      // Four teams cost four times as much per step, so the league gets smaller bites.
+      // The league steps all 160 cars of the four teams at once, so it gets smaller bites.
       const bite = mode === 'teams' ? 10 : 40;
       while (performance.now() - start < SLICE_MS) if (step(bite)) onGeneration();
     } else {

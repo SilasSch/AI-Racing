@@ -2,6 +2,8 @@
 import { castRay } from './track.js';
 import { rayToCars, speedAlong } from './traffic.js';
 
+const seen = { d: 0, hit: null }; // reused: sensing runs for every car in every step
+
 const RAD = Math.PI / 180;
 const TTC_SECONDS = 4; // time to the wall is reported up to this many seconds
 
@@ -24,7 +26,7 @@ export function sense(track, car, rules, spec, out, cond, factors, others) {
         let d = castRay(track, car.x, car.y, angle, rules.rayRange);
         let hit = null;
         if (traffic) {
-          const seen = rayToCars(car.x, car.y, angle, d, others);
+          rayToCars(car.x, car.y, angle, d, others, seen);
           if (seen.hit) { d = seen.d; hit = seen.hit; }
         }
         if (ch.angle === 0) { ahead = d; aheadCar = hit; }
@@ -46,7 +48,7 @@ export function sense(track, car, rules, spec, out, cond, factors, others) {
         if (ahead < 0) {
           ahead = castRay(track, car.x, car.y, car.heading, rules.rayRange);
           if (traffic) {
-            const seen = rayToCars(car.x, car.y, car.heading, ahead, others);
+            rayToCars(car.x, car.y, car.heading, ahead, others, seen);
             if (seen.hit) { ahead = seen.d; aheadCar = seen.hit; }
           }
         }

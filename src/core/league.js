@@ -1,12 +1,20 @@
 // A league: one trainer per team. All teams drive the same tracks for the same time on the
 // same difficulty, generation by generation in lockstep, so their results can be compared.
-import { hashSeed, normalizeSeed } from './rng.js';
-import { createTrainer, advance, beginGeneration, serialize, restoreTrainer, CLEAN_NEEDED, DIFFICULTY_STEP } from './trainer.js';
+// They drive together: each track is raced in heats of eight, two cars of every team, in
+// traffic. Each team still scores, selects and evolves its own cars.
+import { createRng, hashSeed, normalizeSeed } from './rng.js';
+import {
+  createTrainer, beginGeneration, serialize, restoreTrainer, recordRun, endTrack, pickSeconds,
+  trainingTrackSeed, CLEAN_NEEDED, DIFFICULTY_STEP,
+} from './trainer.js';
+import { generateTrack } from './generator.js';
+import { createTrafficWorld, stepWorld } from './world.js';
 import { TEAMS, teamRules } from './teams.js';
 
-const VERSION = 1;
-// Four populations share one thread. 40 cars per team keep a league generation at about
-// 15 s, so 80 generations fit the half hour the design allows (60 cars took 22 s).
+const VERSION = 2; // 1: stage 3, every team drove alone
+export const HEAT_SIZE = 8;
+// Four populations share one thread. 40 cars per team keep a league generation within
+// the 20 s the stage 4 design allows: about 18 s in traffic (13 s when each team drove alone).
 export const LEAGUE_POP_SIZE = 40;
 
 /**
@@ -33,11 +41,69 @@ export function createLeague(opts = {}) {
       drivers: driver ? { genomes: [driver.genome], sizes: driver.sizes, difficulty: driver.difficulty } : undefined,
       freezeDriverGens: driver ? opts.freezeDriverGens : 0,
       testOffset: i, // one team tests per generation instead of all four at once
+      external: true, // the league builds the worlds: heats in traffic
     });
     if (!trainer) return null;
     teams.push({ team, trainer });
   }
-  return { seed, gen: 0, difficulty: driver ? driver.difficulty : 0, teams };
+  return startLeague({ seed, gen: 0, difficulty: driver ? driver.difficulty : 0, teams });
+}
+
+function shuffle(list, rng) {
+  for (let i = list.length - 1; i > 0; i--) {
+    const j = rng.int(i + 1);
+    [list[i], list[j]] = [list[j], list[i]];
+  }
+  return list;
+}
+
+/**
+ * Who drives in which heat on track `trackIndex` of generation `gen`, and from which grid
+ * slot. Heat 0 is the top heat: cars 0 and 1 of every team, the unchanged best of the last
+ * generation. The others are drawn anew for every track. Each heat draws its grid.
+ * @returns {{team:number, index:number, slot:number}[][]}
+ */
+export function heatsFor(league, gen, trackIndex) {
+  const perHeat = HEAT_SIZE / league.teams.length; // cars of each team in one heat
+  const order = league.teams.map(({ trainer }, t) => {
+    const count = trainer.genomes.length;
+    const rest = [];
+    for (let i = perHeat; i < count; i++) rest.push(i);
+    shuffle(rest, createRng(hashSeed(8, league.seed, gen, trackIndex, t)));
+    const top = [];
+    for (let i = 0; i < perHeat && i < count; i++) top.push(i);
+    return top.concat(rest);
+  });
+  const longest = Math.max(...order.map((list) => list.length));
+  const heats = [];
+  for (let h = 0; h * perHeat < longest; h++) {
+    const heat = [];
+    order.forEach((list, team) => {
+      for (let k = h * perHeat; k < (h + 1) * perHeat && k < list.length; k++) heat.push({ team, index: list[k], slot: 0 });
+    });
+    const slots = shuffle(heat.map((_, i) => i), createRng(hashSeed(9, league.seed, gen, trackIndex, h)));
+    heat.forEach((car, i) => { car.slot = slots[i]; });
+    heats.push(heat);
+  }
+  return heats;
+}
+
+/** Builds the heats of the league's current track. */
+function startHeats(league) {
+  const track = generateTrack(trainingTrackSeed(league.seed, league.gen, league.trackIndex), league.difficulty);
+  const seconds = pickSeconds(league.teams[0].trainer.rules, league.seed, league.gen);
+  league.track = track;
+  league.lineup = heatsFor(league, league.gen, league.trackIndex);
+  league.heats = league.lineup.map((heat) => createTrafficWorld(track, heat.map(({ team, index }) => {
+    const { trainer } = league.teams[team];
+    return { genome: trainer.genomes[index], sizes: trainer.sizes, rules: trainer.rules, spec: trainer.spec };
+  }), { seconds, grid: heat.map((car) => car.slot) }));
+}
+
+function startLeague(league) {
+  league.trackIndex = 0; // track of the running generation
+  startHeats(league);
+  return league;
 }
 
 /**
@@ -60,26 +126,43 @@ function finishLeagueGeneration(league) {
 }
 
 /**
- * Gives every team up to `maxSteps` simulation steps. A team that finishes its generation
- * waits for the others; once all have finished, the league moves on together.
+ * Gives every heat still running up to `maxSteps` simulation steps. Once all heats of a
+ * track are done, every car's run goes to its team, and the next track starts; after the
+ * last track the league moves on to the next generation together.
+ * A team that has already finished the generation (a stage 3 state, saved while it waited)
+ * drives along as traffic without being scored again.
  * @returns {boolean} true if a league generation was completed during this call
  */
 export function advanceLeague(league, maxSteps) {
-  let waiting = 0;
-  for (const { trainer } of league.teams) {
-    if (!trainer.waiting) advance(trainer, maxSteps);
-    if (trainer.waiting) waiting++;
+  let running = 0;
+  for (const world of league.heats) {
+    for (let k = 0; k < maxSteps && !world.done; k++) stepWorld(world);
+    if (!world.done) running++;
   }
-  if (waiting < league.teams.length) return false;
-  finishLeagueGeneration(league);
-  return true;
+  if (running) return false;
+  league.lineup.forEach((heat, h) => {
+    const cars = league.heats[h].cars;
+    heat.forEach(({ team, index }, i) => {
+      const { trainer } = league.teams[team];
+      if (!trainer.waiting) recordRun(trainer, index, cars[i], league.track);
+    });
+  });
+  for (const { trainer } of league.teams) if (!trainer.waiting) endTrack(trainer);
+  if (league.teams.every(({ trainer }) => trainer.waiting)) {
+    finishLeagueGeneration(league);
+    startLeague(league);
+    return true;
+  }
+  league.trackIndex++;
+  startHeats(league);
+  return false;
 }
 
 export function runLeagueGeneration(league) {
   while (!advanceLeague(league, 4096)) { /* keep going */ }
 }
 
-/** JSON-safe snapshot. Teams caught mid-generation resume at the start of that generation. */
+/** JSON-safe snapshot. The running heats are not kept: a generation resumes at its start. */
 export function serializeLeague(league) {
   return {
     version: VERSION,
@@ -92,10 +175,14 @@ export function serializeLeague(league) {
 
 const isCount = (v) => Number.isInteger(v) && v >= 0;
 
-/** @returns a league, or null if the data is damaged or does not describe these four teams. Never throws. */
+/**
+ * Loads version 2 and the stage 3 version 1, in which a team could have finished the
+ * generation and be waiting for the others.
+ * @returns a league, or null if the data is damaged or does not describe these four teams. Never throws.
+ */
 export function restoreLeague(data) {
   try {
-    if (!data || typeof data !== 'object' || data.version !== VERSION) return null;
+    if (!data || typeof data !== 'object' || (data.version !== 1 && data.version !== VERSION)) return null;
     if (!isCount(data.seed) || !isCount(data.gen)) return null;
     if (typeof data.difficulty !== 'number' || !(data.difficulty >= 0 && data.difficulty <= 1)) return null;
     if (!Array.isArray(data.teams) || data.teams.length !== TEAMS.length) return null;
@@ -104,7 +191,7 @@ export function restoreLeague(data) {
       const team = TEAMS[i];
       const entry = data.teams[i];
       if (!entry || entry.id !== team.id) return null;
-      const trainer = restoreTrainer(entry.trainer, { rules: teamRules(team) });
+      const trainer = restoreTrainer(entry.trainer, { rules: teamRules(team), external: true });
       if (!trainer || !trainer.lockstep || trainer.trackSeed !== data.seed) return null;
       // The car and the net size come from the code, not from storage: a state saved with
       // other values (an older tuning, or an edited one) would run a car no team has.
@@ -119,7 +206,9 @@ export function restoreLeague(data) {
       if (running && trainer.difficulty !== data.difficulty) return null;
       teams.push({ team, trainer });
     }
-    return { seed: data.seed, gen: data.gen, difficulty: data.difficulty, teams };
+    const league = { seed: data.seed, gen: data.gen, difficulty: data.difficulty, teams };
+    if (teams.every(({ trainer }) => trainer.waiting)) finishLeagueGeneration(league);
+    return startLeague(league);
   } catch {
     return null;
   }
