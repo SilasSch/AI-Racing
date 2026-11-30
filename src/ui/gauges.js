@@ -36,6 +36,7 @@ export function radioText(car) {
   const d = car.decision;
   if (!d) return '<strong>Boxenfunk:</strong> noch keine Entscheidung.';
   const pace = `Tempo ${Math.round(d.pace * 100)} %`;
-  if (!d.box) return `<strong>Boxenfunk:</strong> draußen bleiben · ${pace}`;
+  const below = d.boxBelow > 0 ? `Box, wenn der Sprit für weniger als ${d.boxBelow.toLocaleString('de-DE', { maximumFractionDigits: 1 })} Runden reicht` : 'Box nie wegen Sprit';
+  if (!d.box) return `<strong>Boxenfunk:</strong> draußen bleiben · ${below} · ${pace}`;
   return `<strong>Boxenfunk:</strong> diese Runde an die Box · tanken auf ${Math.round(d.fuelTarget * 100)} % · ${d.tyres ? 'neue Reifen' : 'Reifen bleiben'} · ${pace}`;
 }

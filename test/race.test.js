@@ -181,7 +181,8 @@ test('Qualifying: das zuverlässigste Auto gewinnt, nicht das schnellste, das au
 });
 
 test('Qualifying: unter gleich zuverlässigen entscheidet die Distanz, bei Gleichstand der frühere Kandidat', () => {
-  const frugal = rulesWith({ ...ENDURANCE, idle: 0, burn: 1e-6 });
+  // a tank for about four laps: both last the 200 s, but the one that pits loses time
+  const frugal = rulesWith({ ...ENDURANCE, idle: 0, burn: 2e-4 });
   const base = { sizes: [15, 4, 2], rules: frugal, spec: CAR };
   const stays = entry('s', NEVER).genome, pits = entry('p', ALWAYS).genome;
   const prep = (world) => { world.cars[0].state.vx = 9; };

@@ -251,6 +251,11 @@ Ein zweites, kleines Netz im selben Genom, etwa 7 → 8 → 4.
   geschätzte Runden bis Tank leer, letzte Rundenzeit im Verhältnis zur besten,
   ein konstanter Eingang.
 - **Ausgaben:** Box ja/nein, Tankmenge, Reifen wechseln ja/nein, Tempovorgabe.
+  Nachtrag 2026-11-30 (Stufe 4, Entscheidung des Auftraggebers): Die erste Ausgabe ist eine
+  gelernte Schwelle in Runden Sprit. Das Auto geht an die Box, wenn der Tank für weniger Runden
+  reicht als `3,5 · Ausgabe + 2,5`. Mit Ja/Nein je Runde blieben die Teams in der Liga bei „jede
+  Runde Box“ hängen, und das kostete 7 bis 12 % Strecke gegen eine einfache Handregel. Vor der
+  ersten vollen Runde schätzt die Welt den Verbrauch aus der bisher gefahrenen Strecke.
 - **Wann es entscheidet:** Boxenentscheidung einmal pro Runde kurz vor der Einfahrt.
   Die Tempovorgabe gilt bis zur nächsten Entscheidung.
 - **Wirkung der Tempovorgabe:** Sie begrenzt die abrufbare Motorleistung (weniger
