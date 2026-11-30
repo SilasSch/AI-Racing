@@ -73,6 +73,35 @@ let trainer = currentTrainer();
 function shownWorld() {
   return mode === 'teams' ? league.heats[0] : trainer.world;
 }
+
+/** In the top heat: the selected team's car that is furthest along, the living one first. */
+function teamLeader(world) {
+  const lineup = league.lineup[0];
+  let best = -1, bestAlive = -1;
+  world.cars.forEach((car, i) => {
+    if (lineup[i].team !== teamIndex) return;
+    if (best < 0 || car.progress > world.cars[best].progress) best = i;
+    if (car.alive && (bestAlive < 0 || car.progress > world.cars[bestAlive].progress)) bestAlive = i;
+  });
+  return bestAlive >= 0 ? bestAlive : best;
+}
+
+/** Place of car `i` in its heat, as in a race: retired cars behind, then by distance. */
+function heatPlace(world, i) {
+  const out = (car) => !car.alive && car.endReason !== 'zeit';
+  const me = world.cars[i];
+  let place = 1;
+  for (const car of world.cars) {
+    if (car === me) continue;
+    if (out(car) < out(me) || (out(car) === out(me) && car.progress > me.progress)) place++;
+  }
+  return place;
+}
+
+// Read-only view of the top heat for the browser smoke test.
+window.__rennlaborHeat = () => (league ? league.heats[0].cars.map((car, i) => ({
+  team: TEAMS[league.lineup[0][i].team].id, alive: car.alive, progress: car.progress,
+})) : null);
 let running = false;
 let speed = '1';
 let carry = 0; // simulated seconds not yet turned into steps
@@ -213,10 +242,15 @@ function statusText(world, leader) {
   const car = leader >= 0 ? world.cars[leader] : null;
   const kmh = car ? Math.round(car.state.vx * 3.6) : 0;
   const head = `Generation <strong>${trainer.gen + 1}</strong> · Strecke ${trainer.trackIndex + 1} von ${trainer.rules.tracksPerGen}`;
+  if (mode === 'teams') {
+    const place = car ? `Platz <strong>${heatPlace(world, leader)}</strong> von ${world.cars.length}` : 'kein Auto';
+    const what = car ? ` · Runde ${car.laps + 1}, ${car.pit ? 'in der Box' : `${kmh} km/h`}` : '';
+    const track = `Generation <strong>${league.gen + 1}</strong> · Strecke ${league.trackIndex + 1} von ${trainer.rules.tracksPerGen}`;
+    return `Spitzengruppe · ${track} · Rennzeit ${clock(world.time)} von ${clock(trainer.raceSeconds)} · Team <strong>${TEAMS[teamIndex].name}</strong>: ${place}${what}`;
+  }
   if (mode !== 'fahren') {
     const lead = car ? ` · Führender: Runde ${car.laps + 1}, ${car.stops} ${car.stops === 1 ? 'Stopp' : 'Stopps'}, ${car.pit ? 'in der Box' : `${kmh} km/h`}` : '';
-    const who = mode === 'teams' ? `Team <strong>${TEAMS[teamIndex].name}</strong> · ` : '';
-    return `${who}${head} · Rennzeit ${clock(world.time)} von ${clock(trainer.raceSeconds)} · <strong>${alive}</strong> von ${world.cars.length} im Rennen${lead}`;
+    return `${head} · Rennzeit ${clock(world.time)} von ${clock(trainer.raceSeconds)} · <strong>${alive}</strong> von ${world.cars.length} im Rennen${lead}`;
   }
   return `${head} · <strong>${alive}</strong> von ${world.cars.length} Autos unterwegs · Führender ${kmh} km/h`;
 }
@@ -236,12 +270,15 @@ function draw() {
   }
   const world = shownWorld();
   if (trackView.track !== world.track) trackView.setTrack(world.track);
-  const leader = leaderOf(world);
-  trackView.draw(world, leader);
+  const teams = mode === 'teams';
+  const leader = teams ? teamLeader(world) : leaderOf(world);
+  trackView.draw(world, leader, teams ? {
+    teams: league.lineup[0].map(({ team }) => ({ colour: TEAMS[team].colour, letter: TEAMS[team].letter, dim: team !== teamIndex })),
+  } : {});
   const car = world.cars[leader];
   netView.draw(car?.sizes ?? trainer.sizes, car?.genome ?? null, car?.input ?? null, car?.scratch ?? null, trainer.rules.channels);
   if (mode !== 'fahren') {
-    $('gauges-title').textContent = 'Führendes Auto';
+    $('gauges-title').textContent = teams ? `Führendes Auto von ${TEAMS[teamIndex].name}` : 'Führendes Auto';
     updateGauges(car ?? null, trainer.rules);
   }
   $('status').innerHTML = statusText(world, leader);
@@ -414,7 +451,7 @@ function renderLeague() {
   const table = $('league-table');
   if (!league) { table.replaceChildren(); return; }
   const head = document.createElement('tr');
-  for (const h of ['Team', 'Tempo', 'Stopps', 'Ausfälle', 'Test']) {
+  for (const h of ['Team', 'km/h', 'Stopps', 'Überholt', 'Kontakte', 'Ausfälle', 'Test']) {
     const th = document.createElement('th');
     th.textContent = h;
     head.append(th);
@@ -431,9 +468,11 @@ function renderLeague() {
     wrap.className = 'name';
     wrap.append(teamBadge(team), document.createTextNode(team.name));
     name.append(wrap);
+    // generations from before traffic have no counts
+    const count = (v) => (Number.isFinite(v) ? fmt1(v) : '–');
     const cells = last
-      ? [`${Math.round(last.best * 3.6)} km/h`, fmt1(last.stops), `${last.retired} / 3`, test ? `${test.passed} / 20` : '–']
-      : ['–', '–', '–', '–'];
+      ? [String(Math.round(last.best * 3.6)), fmt1(last.stops), count(last.overtakes), count(last.contacts), `${last.retired}/3`, test ? `${test.passed}/20` : '–']
+      : ['–', '–', '–', '–', '–', '–'];
     tr.append(name, ...cells.map((text) => { const td = document.createElement('td'); td.textContent = text; return td; }));
     body.append(tr);
   }

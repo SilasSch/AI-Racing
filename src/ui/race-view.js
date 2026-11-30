@@ -1,4 +1,5 @@
-// The race tab: a ghost race of the four teams with standings and strategy chart.
+// The race tab: a race of the four teams, in traffic or as a ghost race, with standings and
+// strategy chart.
 import { generateTrack } from '../core/generator.js';
 import { createRace, stepRace, standings, stintBars, startQualifying, advanceQualifying, raceCandidates } from '../core/race.js';
 import { DT, RULES_AUSDAUER } from '../core/rules.js';
@@ -16,11 +17,22 @@ const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(Math.floor(seco
 /** Seeds with the top bit set are never used for training tracks. */
 const unseenSeed = () => ((Math.floor(Math.random() * 4294967296) | 0x80000000) >>> 0);
 
-function cell(text, className) {
+function cell(text, className, title) {
   const td = document.createElement('td');
   if (className) td.className = className;
+  if (title) td.title = title;
   td.textContent = text;
   return td;
+}
+
+/** A random grid for `n` cars: grid[i] is the slot of entry i. */
+function drawGrid(n) {
+  const slots = Array.from({ length: n }, (_, i) => i);
+  for (let i = n - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [slots[i], slots[j]] = [slots[j], slots[i]];
+  }
+  return slots;
 }
 
 export function teamBadge(team) {
@@ -38,6 +50,7 @@ export function initRaceView({ getTheme, getLeague }) {
   const secondsInput = $('race-seconds');
   let race = null;
   let source = 'new'; // 'new' | 'drawn'
+  let traffic = true; // with traffic, or a ghost race
   let speed = '16';
   let carry = 0;
   let lastFrame = 0;
@@ -60,10 +73,11 @@ export function initRaceView({ getTheme, getLeague }) {
   function renderTable() {
     const table = $('standings');
     const head = document.createElement('tr');
-    for (const h of ['Platz', 'Team', 'Runden', 'Abstand', 'Stint', 'Sprit', 'Reifen', 'Schaden', 'Stopps', 'Status']) {
+    for (const h of ['Platz', 'Team', 'Runden', 'Abstand', 'Stint', 'Sprit', 'Reifen', 'Schaden', 'Stopps', 'Überholt', 'Kontakte', 'Status']) {
       const th = document.createElement('th');
       th.textContent = h;
       if (h === 'Team') th.className = 'left';
+      if (h === 'Überholt') th.title = 'Überholmanöver auf der Strecke; im Tooltip jeder Zeile, wie oft das Auto überholt wurde';
       head.append(th);
     }
     const thead = document.createElement('thead');
@@ -78,12 +92,13 @@ export function initRaceView({ getTheme, getLeague }) {
       wrap.append(teamBadge(row.team), document.createTextNode(row.team.name));
       name.append(wrap);
       if (row.placeholder) {
-        tr.append(cell('–'), name, ...Array.from({ length: 8 }, () => cell('–')));
+        tr.append(cell('–'), name, ...Array.from({ length: 10 }, () => cell('–')));
       } else {
         if (row.retired) tr.className = 'out';
         tr.append(
           cell(String(row.position)), name, cell(String(row.laps)), cell(row.position === 1 ? '–' : metres(row.gap)),
           cell(String(row.stint)), cell(pct(row.fuel)), cell(pct(row.tyres)), cell(pct(row.damage)), cell(String(row.stops)),
+          cell(String(row.overtakes), '', `überholt worden: ${row.overtaken}`), cell(String(row.contacts)),
           cell(STATUS[row.status] ?? row.status),
         );
       }
@@ -110,6 +125,10 @@ export function initRaceView({ getTheme, getLeague }) {
     if (!drawn && source === 'drawn') source = 'new';
     $('race-track-new').setAttribute('aria-pressed', String(source === 'new'));
     $('race-track-drawn').setAttribute('aria-pressed', String(source === 'drawn'));
+    for (const [id, on] of [['race-traffic-on', true], ['race-traffic-off', false]]) {
+      $(id).setAttribute('aria-pressed', String(traffic === on));
+      $(id).disabled = Boolean(race && !finished) || Boolean(qualifying);
+    }
     $('race-track-drawn').title = drawn ? '' : 'Zeichne zuerst im Tab „Strecke zeichnen“ eine gültige Strecke.';
     const seconds = Number(secondsInput.value);
     $('race-seconds-value').textContent = `${clock(seconds)} min`;
@@ -121,7 +140,7 @@ export function initRaceView({ getTheme, getLeague }) {
     const runningNow = Boolean(race && !finished) || Boolean(qualifying);
     button.textContent = runningNow ? 'Abbrechen' : 'Rennen starten';
     button.disabled = !runningNow && !ready.teams;
-    if (!race && !qualifying) message.textContent = ready.reason ?? `Bereit: vier Autos, ${source === 'drawn' ? 'deine gezeichnete Strecke' : 'eine neue Zufallsstrecke'}, ${clock(seconds)} Minuten.`;
+    if (!race && !qualifying) message.textContent = ready.reason ?? `Bereit: vier Autos ${traffic ? 'mit Verkehr' : 'als Geisterrennen'}, ${source === 'drawn' ? 'deine gezeichnete Strecke' : 'eine neue Zufallsstrecke'}, ${clock(seconds)} Minuten.`;
   }
 
   function stop() {
@@ -140,7 +159,8 @@ export function initRaceView({ getTheme, getLeague }) {
     const winner = rows[0];
     const outs = rows.filter((r) => r.retired).map((r) => `${r.team.name} (${STATUS[r.status].replace('Ausfall: ', '')})`);
     const where = source === 'drawn' ? 'auf deiner gezeichneten Strecke' : 'auf einer neuen Zufallsstrecke';
-    message.textContent = `Rennen beendet ${where}. ${winner.retired ? 'Kein Auto kam ins Ziel.' : `Sieger: ${winner.team.name} mit ${metres(winner.distance)} und ${winner.stops} ${winner.stops === 1 ? 'Stopp' : 'Stopps'}.`}${outs.length ? ` Ausgefallen: ${outs.join(', ')}.` : ''}`;
+    const grid = race.grid ? ` Startaufstellung: ${race.grid.map((e) => e.team.name).join(', ')}.` : '';
+    message.textContent = `Rennen beendet ${where}${race.traffic ? ', mit Verkehr' : ', als Geisterrennen'}. ${winner.retired ? 'Kein Auto kam ins Ziel.' : `Sieger: ${winner.team.name} mit ${metres(winner.distance)} und ${winner.stops} ${winner.stops === 1 ? 'Stopp' : 'Stopps'}.`}${outs.length ? ` Ausgefallen: ${outs.join(', ')}.` : ''}${grid}`;
     renderTable();
     refresh();
   }
@@ -176,7 +196,10 @@ export function initRaceView({ getTheme, getLeague }) {
   }
 
   function start(track, entries, seconds) {
-    race = createRace(track, entries, seconds);
+    const grid = traffic ? drawGrid(entries.length) : null;
+    race = createRace(track, entries, seconds, { traffic, grid });
+    // for the result: the entries from pole position backwards
+    race.grid = grid ? race.entries.map((entry, i) => ({ team: entry.team, slot: grid[i] })).sort((a, b) => a.slot - b.slot) : null;
     finished = false;
     carry = 0;
     view.setTrack(track);
@@ -213,6 +236,9 @@ export function initRaceView({ getTheme, getLeague }) {
   button.addEventListener('click', () => { if ((race && !finished) || qualifying) stop(); else begin(); });
   $('race-track-new').addEventListener('click', () => { source = 'new'; if (finished) stop(); else refresh(); });
   $('race-track-drawn').addEventListener('click', () => { if (getDrawnTrack()) source = 'drawn'; if (finished) stop(); else refresh(); });
+  for (const [id, on] of [['race-traffic-on', true], ['race-traffic-off', false]]) {
+    $(id).addEventListener('click', () => { traffic = on; if (finished) stop(); else refresh(); });
+  }
   secondsInput.addEventListener('input', () => { if (finished) stop(); else { refresh(); if (!race) renderTable(); } });
   for (const s of ['1', '4', '16', 'max']) $(`race-speed-${s}`).addEventListener('click', () => { speed = s; carry = 0; refresh(); });
 
@@ -234,6 +260,7 @@ export function initRaceView({ getTheme, getLeague }) {
   window.__rennlaborRace = () => (race ? race.entries.map((e) => ({
     id: e.team.id, name: e.team.name, progress: e.car.progress, laps: e.car.laps, stops: e.car.stops,
     stints: e.car.stints.length, retired: !e.car.alive && e.car.endReason !== 'zeit',
+    overtakes: e.car.overtakes ?? 0, overtaken: e.car.overtaken ?? 0, contacts: e.car.contacts ?? 0,
   })) : null);
 
   return {

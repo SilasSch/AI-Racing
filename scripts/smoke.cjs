@@ -520,6 +520,36 @@ async function waitGen(page, min, ms) {
       if ((await rowCount('#league-table tbody tr')) !== 4) throw new Error('Liga-Tabelle hat nicht vier Zeilen');
       const table = await p3.textContent('#league-table');
       for (const name of ['Prototyp', 'GT', 'Leichtbau', 'Zwilling']) if (!table.includes(name)) throw new Error(`${name} fehlt in der Tabelle`);
+      const heads = await p3.locator('#league-table thead th').allTextContents();
+      for (const h of ['Überholt', 'Kontakte']) if (!heads.includes(h)) throw new Error(`Liga-Tabelle ohne Spalte ${h}: ${heads}`);
+      noErrors3();
+    });
+
+    await check('Teams: die Strecke zeigt die Spitzengruppe, acht Autos aus vier Teams', async () => {
+      const heat = await p3.evaluate(() => window.__rennlaborHeat());
+      if (!heat || heat.length !== 8) throw new Error(`Spitzengruppe: ${heat && heat.length} Autos`);
+      const teams = new Set(heat.map((c) => c.team));
+      if (teams.size !== 4) throw new Error(`Teams in der Gruppe: ${[...teams]}`);
+      for (const id of teams) if (heat.filter((c) => c.team === id).length !== 2) throw new Error(`${id} nicht mit zwei Autos`);
+      await p3.waitForFunction(() => /Spitzengruppe/.test(document.querySelector('#status').textContent), null, { timeout: 5000 })
+        .catch(async () => { throw new Error(`Status: ${await p3.textContent('#status')}`); });
+      if (!/Platz \d von 8/.test(await p3.textContent('#status'))) throw new Error(`Status ohne Platz: ${await p3.textContent('#status')}`);
+      // the track shows team colours: sample the canvas for at least four distinct strong hues
+      const hues = await p3.evaluate(() => {
+        const cv = document.querySelector('#cv-track');
+        const data = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data;
+        const seen = new Set();
+        for (let i = 0; i < data.length; i += 4) {
+          const r = data[i], g = data[i + 1], b = data[i + 2];
+          const max = Math.max(r, g, b), min = Math.min(r, g, b);
+          if (max - min < 80) continue; // greys: road, kerb, infield
+          let h = max === r ? (g - b) / (max - min) : max === g ? 2 + (b - r) / (max - min) : 4 + (r - g) / (max - min);
+          seen.add(Math.round(((h * 60 + 360) % 360) / 30));
+        }
+        return seen.size;
+      });
+      if (hues < 3) throw new Error(`nur ${hues} Farbtöne auf der Strecke`);
+      if (!/Gruppen/.test(await p3.textContent('#explain-teams'))) throw new Error('Erklärung nennt die Gruppen nicht');
       noErrors3();
     });
 
@@ -554,6 +584,8 @@ async function waitGen(page, min, ms) {
       await p3.waitForSelector('#view-rennen', { state: 'visible' });
       if (await p3.isDisabled('#btn-race')) throw new Error('Rennen trotz Liga nicht startbar');
       if (!/Qualifying/.test(await p3.textContent('#view-rennen'))) throw new Error('Qualifying wird nicht erklärt');
+      if (!/Ampel/.test(await p3.textContent('#view-rennen'))) throw new Error('Ampel wird nicht erklärt');
+      if ((await p3.getAttribute('#race-traffic-on', 'aria-pressed')) !== 'true') throw new Error('Verkehr ist nicht die Vorgabe');
       await p3.click('#race-speed-max');
       await p3.click('#btn-race');
       await p3.waitForFunction(() => /Rennen beendet/.test(document.querySelector('#race-msg').textContent), null, { timeout: 180000 });
@@ -566,15 +598,32 @@ async function waitGen(page, min, ms) {
       const rows = await p3.$$eval('#standings tbody tr', (trs) => trs.map((tr) => [...tr.children].map((td) => td.textContent.trim())));
       const order = [...raw].sort((a, b) => (a.retired - b.retired) || (b.progress - a.progress)).map((c) => c.name);
       if (rows.map((r) => r[1].replace(/^[A-Z]/, '')).join() !== order.join()) throw new Error(`Reihenfolge ${rows.map((r) => r[1])} gegen Simulation ${order}`);
+      if (!/Startaufstellung/.test(await p3.textContent('#race-msg'))) throw new Error('Ergebnis nennt die Startaufstellung nicht');
       for (const row of rows) {
         const car = raw.find((c) => row[1].endsWith(c.name));
         if (Number(row[2]) !== car.laps) throw new Error(`${car.name}: Runden ${row[2]} gegen ${car.laps}`);
         if (Number(row[4]) !== car.stints) throw new Error(`${car.name}: Stint ${row[4]} gegen ${car.stints}`);
         if (Number(row[8]) !== car.stops) throw new Error(`${car.name}: Stopps ${row[8]} gegen ${car.stops}`);
-        if (/Ausfall/.test(row[9]) !== car.retired) throw new Error(`${car.name}: Status ${row[9]} gegen Ausfall=${car.retired}`);
+        if (Number(row[9]) !== car.overtakes) throw new Error(`${car.name}: Überholt ${row[9]} gegen ${car.overtakes}`);
+        if (Number(row[10]) !== car.contacts) throw new Error(`${car.name}: Kontakte ${row[10]} gegen ${car.contacts}`);
+        if (/Ausfall/.test(row[11]) !== car.retired) throw new Error(`${car.name}: Status ${row[11]} gegen Ausfall=${car.retired}`);
         const rects = await rowCount(`#strategy .team-row[data-team="${car.id}"] rect.stint`);
         if (rects !== car.stints) throw new Error(`${car.name}: ${rects} Balken gegen ${car.stints} Stints`);
       }
+      noErrors3();
+    });
+
+    await check('Geisterrennen: läuft, Überholt und Kontakte bleiben 0', async () => {
+      await p3.click('#race-traffic-off');
+      if ((await p3.getAttribute('#race-traffic-off', 'aria-pressed')) !== 'true') throw new Error('Geisterrennen nicht gewählt');
+      await p3.click('#race-speed-max');
+      await p3.click('#btn-race');
+      await p3.waitForFunction(() => /Rennen beendet/.test(document.querySelector('#race-msg').textContent), null, { timeout: 180000 });
+      const rows = await p3.$$eval('#standings tbody tr', (trs) => trs.map((tr) => [...tr.children].map((td) => td.textContent.trim())));
+      if (rows.length !== 4) throw new Error(`${rows.length} Zeilen`);
+      for (const row of rows) if (row[9] !== '0' || row[10] !== '0') throw new Error(`${row[1]}: Überholt ${row[9]}, Kontakte ${row[10]}`);
+      if (/Startaufstellung/.test(await p3.textContent('#race-msg'))) throw new Error('Geisterrennen nennt eine Startaufstellung');
+      await p3.click('#race-traffic-on');
       noErrors3();
     });
 
