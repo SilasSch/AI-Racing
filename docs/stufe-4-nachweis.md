@@ -185,3 +185,5 @@ Im Rennen-Tab fiel auf, dass die Autos fast jede Runde an die Box fahren. Das st
 - Ergebnis: weiter 4 bis 6 Stopps bei mehreren Teams, dazu drei Ausfälle mit leerem Tank und ein Team, das mit 7 % Tempo kroch.
 - Bei Startwert 4 kamen in keinem Rennen alle vier ins Ziel.
 - Die Änderung wurde zurückgenommen. Alle Zahlen oben stammen vom Ja/Nein-Boxenfunk.
+
+Nachtrag 2026-12-02: Die Untersuchung „Boxenfunk verbessern“ (`docs/boxenfunk-nachweis.md`) hat die Schwäche nicht behoben. Der Verkehrs-Nachweis vergleicht den Boxenfunk seither mit dieser Regel und zählt leere Tanks; das wird berichtet, nicht gefordert.

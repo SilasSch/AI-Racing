@@ -56,3 +56,13 @@ Rückfall, falls der volle Nachweis das zeigt: gemischte Schwierigkeit **und** 5
 
 - Die Fahrer trainieren nach der eingefrorenen Phase auch auf leichteren Strecken. Ob sie auf schweren schlechter werden, zeigen der Nachweis (Distanzen gegen den letzten Lauf) und die Teststrecken.
 - Gespeicherte Ligen laden unverändert; ihr Boxenfunk lernt ab dann auf gemischten Strecken weiter.
+
+## Nachtrag 2026-12-02: Ergebnis
+
+Abnahme verfehlt, Ansatz zurückgenommen.
+
+- Im vollen Lauf mit gemischter Schwierigkeit lagen alle Teams weiter hinter der Regel.
+- Der GT blieb 7-mal mit leerem Tank liegen.
+- Der Rückfall mit 5 Strecken und weitere Varianten (Verbrauchsschätzung vor der ersten Runde, zentrierte Spritanzeige) zeigten im Kurzversuch keine verlässliche Besserung. Das Rauschen zwischen den Startwerten war größer als die Unterschiede.
+
+Entscheidung des Auftraggebers: abschließen und dokumentieren (`docs/boxenfunk-nachweis.md`). Im Code bleibt der Vergleich mit der Regel im Verkehrs-Nachweis, nur berichtet.
