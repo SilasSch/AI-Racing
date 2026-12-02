@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createLeague, advanceLeague, runLeagueGeneration, serializeLeague, restoreLeague, heatsFor, HEAT_SIZE } from '../src/core/league.js';
+import { createLeague, advanceLeague, runLeagueGeneration, serializeLeague, restoreLeague, heatsFor, HEAT_SIZE, MIXED_SHARES, trackDifficulty } from '../src/core/league.js';
 import { createTrainer, recordRun, pickSeconds, trainingTrackSeed } from '../src/core/trainer.js';
 import { generateTrack } from '../src/core/generator.js';
 import { TEAMS, teamRules } from '../src/core/teams.js';
@@ -31,7 +31,7 @@ test('alle Gruppen fahren dieselbe Strecke gleich lang, mit den Autos aus der Au
   for (let g = 0; g < 2; g++) {
     for (let k = 0; k < 3; k++) {
       assert.equal(league.trackIndex, k);
-      const track = generateTrack(trainingTrackSeed(league.seed, league.gen, k), league.difficulty);
+      const track = generateTrack(trainingTrackSeed(league.seed, league.gen, k), trackDifficulty(league, k));
       const seconds = pickSeconds(teamRules(TEAMS[0]), league.seed, league.gen);
       assert.equal(league.heats.length, 3);
       league.heats.forEach((world, h) => {
@@ -154,4 +154,38 @@ test('alter Stand, in dem alle Teams fertig waren, geht gleich zur nächsten Gen
   assert.ok(restored);
   assert.equal(restored.gen, 2);
   for (const { trainer } of restored.teams) assert.equal(trainer.waiting, false);
+});
+
+/** A small league, saved and restored at difficulty `d` (league and every team). */
+function atDifficulty(d) {
+  const league = small();
+  runLeagueGeneration(league);
+  const data = json(serializeLeague(league));
+  data.difficulty = d;
+  for (const team of data.teams) team.trainer.difficulty = d;
+  return restoreLeague(data);
+}
+
+test('oben im Lehrplan: die Strecken einer Generation haben 1/3, 2/3 und volle Schwierigkeit', () => {
+  assert.deepEqual(MIXED_SHARES, [1 / 3, 2 / 3, 1]);
+  const league = atDifficulty(1);
+  assert.ok(league, 'Stand bei Schwierigkeit 1 lädt');
+  assert.deepEqual([0, 1, 2].map((k) => trackDifficulty(league, k)), MIXED_SHARES);
+  const gen = league.gen;
+  for (let k = 0; k < 3; k++) {
+    assert.equal(league.trackIndex, k);
+    const expected = generateTrack(trainingTrackSeed(league.seed, gen, k), MIXED_SHARES[k]);
+    assert.equal(league.track.xs[7], expected.xs[7]);
+    assert.equal(league.track.halfWidth, expected.halfWidth);
+    while (league.trackIndex === k && league.gen === gen) advanceLeague(league, 4096);
+  }
+  assert.equal(league.difficulty, 1, 'die Liga bleibt oben');
+  for (const { trainer } of league.teams) assert.equal(trainer.history.at(-1).difficulty, 1);
+});
+
+test('darunter: alle drei Strecken mit der aktuellen Schwierigkeit', () => {
+  const league = atDifficulty(0.4);
+  assert.deepEqual([0, 1, 2].map((k) => trackDifficulty(league, k)), [0.4, 0.4, 0.4]);
+  const expected = generateTrack(trainingTrackSeed(league.seed, league.gen, 0), 0.4);
+  assert.equal(league.track.xs[7], expected.xs[7]);
 });
