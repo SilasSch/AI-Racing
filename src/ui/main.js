@@ -11,7 +11,7 @@ import { updateGauges } from './gauges.js';
 import { initDrawMode } from './draw-mode.js';
 import { initProbe } from './probe.js';
 import { testReference } from '../core/reference.js';
-import { createLeague, advanceLeague, serializeLeague, restoreLeague, trackDifficulty, LEAGUE_POP_SIZE } from '../core/league.js';
+import { createLeague, advanceLeague, serializeLeague, restoreLeague, LEAGUE_POP_SIZE } from '../core/league.js';
 import { TEAMS } from '../core/teams.js';
 import { initRaceView, teamBadge } from './race-view.js';
 
@@ -248,8 +248,7 @@ function statusText(world, leader) {
   if (mode === 'teams') {
     const place = car ? `Platz <strong>${heatPlace(world, leader)}</strong> von ${world.cars.length}` : 'kein Auto';
     const what = car ? ` · Runde ${car.laps + 1}, ${car.pit ? 'in der Box' : `${kmh} km/h`}` : '';
-    const level = Math.round(trackDifficulty(league, league.trackIndex) * 10);
-    const track = `Generation <strong>${league.gen + 1}</strong> · Strecke ${league.trackIndex + 1} von ${trainer.rules.tracksPerGen}, Schwierigkeit ${level}/10`;
+    const track = `Generation <strong>${league.gen + 1}</strong> · Strecke ${league.trackIndex + 1} von ${trainer.rules.tracksPerGen}`;
     return `Spitzengruppe · ${track} · Rennzeit ${clock(world.time)} von ${clock(world.maxSteps * DT)} · Team <strong>${TEAMS[teamIndex].name}</strong>: ${place}${what}`;
   }
   if (mode !== 'fahren') {

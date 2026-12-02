@@ -534,7 +534,6 @@ async function waitGen(page, min, ms) {
       await p3.waitForFunction(() => /Spitzengruppe/.test(document.querySelector('#status').textContent), null, { timeout: 5000 })
         .catch(async () => { throw new Error(`Status: ${await p3.textContent('#status')}`); });
       if (!/Platz \d von 8/.test(await p3.textContent('#status'))) throw new Error(`Status ohne Platz: ${await p3.textContent('#status')}`);
-      if (!/Schwierigkeit \d+\/10/.test(await p3.textContent('#status'))) throw new Error(`Status ohne Schwierigkeit: ${await p3.textContent('#status')}`);
       // the track shows team colours: sample the canvas for at least four distinct strong hues
       const hues = await p3.evaluate(() => {
         const cv = document.querySelector('#cv-track');

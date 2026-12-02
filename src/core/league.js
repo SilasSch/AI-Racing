@@ -13,10 +13,6 @@ import { TEAMS, teamRules } from './teams.js';
 
 const VERSION = 2; // 1: stage 3, every team drove alone
 export const HEAT_SIZE = 8;
-// Difficulty of the three tracks of a generation, as shares of the top, once the league has
-// reached the top of the curriculum. On easy tracks pitting every lap loses clearly, so the
-// pit radio learns to stop only when it pays; on hard tracks alone it hardly ever learned that.
-export const MIXED_SHARES = [1 / 3, 2 / 3, 1];
 // Four populations share one thread. With 40 cars per team a league generation takes about
 // 27 s in traffic (npm run bench), so 60 generations take about 27 minutes. That is over the
 // 20 s the stage 4 design first asked for; the owner chose to keep 40 cars.
@@ -93,19 +89,9 @@ export function heatsFor(league, gen, trackIndex) {
   return heats;
 }
 
-/**
- * Difficulty of track `trackIndex` of the running generation. Below the top of the curriculum
- * every track has the league's difficulty, so the curriculum rises only when the drivers are
- * ready; at the top the tracks are mixed (MIXED_SHARES).
- */
-export function trackDifficulty(league, trackIndex) {
-  return league.difficulty >= 1 ? MIXED_SHARES[trackIndex] : league.difficulty;
-}
-
 /** Builds the heats of the league's current track. */
 function startHeats(league) {
-  const seed = trainingTrackSeed(league.seed, league.gen, league.trackIndex);
-  const track = generateTrack(seed, trackDifficulty(league, league.trackIndex));
+  const track = generateTrack(trainingTrackSeed(league.seed, league.gen, league.trackIndex), league.difficulty);
   const seconds = pickSeconds(league.teams[0].trainer.rules, league.seed, league.gen);
   league.track = track;
   league.lineup = heatsFor(league, league.gen, league.trackIndex);
