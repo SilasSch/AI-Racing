@@ -89,3 +89,4 @@ npm run proof:verkehr
 - [Design Stufe 4](docs/superpowers/specs/2026-11-29-stufe-4-verkehr-design.md)
 - [Plan Stufe 4](docs/superpowers/plans/2026-11-30-stufe-4-verkehr.md)
 - [Nachweis Stufe 4](docs/stufe-4-nachweis.md)
+- [Boxenfunk verbessern (Untersuchung, nicht gelöst)](docs/boxenfunk-nachweis.md)

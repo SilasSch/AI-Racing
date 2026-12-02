@@ -1,4 +1,6 @@
-// Stage 4 proof. For each seed: 60 generations of "fahren", then a league of four teams from
+// Stage 4 proof. It also reports how the pit radio does against a plain pit rule with the
+// same cars (see docs/boxenfunk-nachweis.md); that comparison is reported, not required.
+// For each seed: 60 generations of "fahren", then a league of four teams from
 // its best driver (frozen-driver phase as on the page), trained in mixed heats in traffic.
 // Then six races on control tracks with traffic, and the same cars once more as ghost races
 // on the same tracks. Passed when for every seed all four teams reach the finish in at least
@@ -123,6 +125,31 @@ function createRecount(cars, lap) {
 
 const mean = (list) => (list.length ? list.reduce((s, v) => s + v, 0) / list.length : NaN);
 
+/**
+ * The comparison rule for the pit radio: pit when the fuel lasts fewer than 1.5 laps, or with
+ * more than 60 % damage or more than 100 % tyre wear; then fill up, new tyres past 50 % wear.
+ * It takes over only the pit call, right after the net has decided; the net's pace stays.
+ */
+function rulePit(car) {
+  const perLap = car.fuelPerLap > 0 ? car.fuelPerLap : car.rules.endurance.tank / 3;
+  return { box: car.cond.fuel < 1.5 * perLap || car.cond.damage > 0.6 || car.cond.wear > 1.0, fuelTarget: 1, tyres: car.cond.wear > 0.5 };
+}
+
+/** A ghost race in which the rule makes every pit call. */
+function ruleRace(track, entries) {
+  const race = createRace(track, entries, RACE_SECONDS);
+  const seen = race.entries.map(() => 0);
+  while (!race.done) {
+    stepRace(race);
+    race.entries.forEach((entry, i) => {
+      if (entry.car.decisions === seen[i]) return;
+      seen[i] = entry.car.decisions;
+      Object.assign(entry.car.decision, rulePit(entry.car));
+    });
+  }
+  return race;
+}
+
 if (process.send) {
   process.on('message', ({ seed, gens, save, load }) => {
     const t0 = Date.now();
@@ -147,7 +174,7 @@ if (process.send) {
       return { team, genome: qualify(raceCandidates(trainer), base, qualiTracks, RACE_SECONDS).genome, ...base };
     });
     const teams = Object.fromEntries(TEAMS.map((t) => [t.id, {
-      finished: 0, wins: 0, distance: 0, ghost: 0, overtakes: 0, overtaken: 0, contacts: 0, stops: 0, reasons: {},
+      finished: 0, wins: 0, distance: 0, ghost: 0, rule: 0, ghostStops: 0, ghostLaps: 0, dry: 0, overtakes: 0, overtaken: 0, contacts: 0, stops: 0, reasons: {},
     }]));
     let allFinished = 0;
     const passesPerRace = [], impacts = [], problems = [];
@@ -179,10 +206,18 @@ if (process.send) {
         s.contacts += row.contacts;
         s.stops += row.stops;
       }
-      for (const row of ghostRows) teams[row.team.id].ghost += row.distance;
+      for (const row of ghostRows) {
+        const s = teams[row.team.id];
+        s.ghost += row.distance;
+        s.ghostStops += row.stops;
+        s.ghostLaps += row.laps;
+        if (row.status === 'sprit') s.dry++;
+      }
+      for (const row of rows) if (row.status === 'sprit') teams[row.team.id].dry++;
+      for (const row of standings(ruleRace(track, entries))) teams[row.team.id].rule += row.distance;
     });
     const n = RACE_TRACKS.length;
-    for (const s of Object.values(teams)) for (const key of ['distance', 'ghost', 'overtakes', 'overtaken', 'contacts', 'stops']) s[key] /= n;
+    for (const s of Object.values(teams)) for (const key of ['distance', 'ghost', 'rule', 'overtakes', 'overtaken', 'contacts', 'stops']) s[key] /= n;
     // contacts per car and race in the league: the first five generations against the last five
     const trend = Object.fromEntries(league.teams.map(({ team, trainer }) => {
       const values = trainer.history.map((h) => h.contactsMean).filter((v) => Number.isFinite(v));
@@ -221,10 +256,11 @@ if (process.send) {
   console.log(`Nachweis Verkehr: Liga über ${gens} Generationen in gemischten Gruppen zu 8, aufbauend auf ${FAHREN_GENS} Generationen "Fahren lernen" (bester Fahrer, ${FREEZE_DRIVER_GENS} Generationen eingefroren)`);
   console.log(`Danach ${RACE_TRACKS.length} Rennen je Startwert mit Verkehr auf Kontrollstrecken, ${RACE_SECONDS} s, Startaufstellung gelost; dieselben Autos zum Vergleich als Geisterrennen.`);
   console.log('Jedes Team wählt sein Auto in einem Qualifying auf zwei anderen Kontrollstrecken (Einzelfahrten). Werte je Rennen.\n');
-  console.log('Seed | Team      | im Ziel | Siege | Distanz  | als Geist | Kosten | Überholt | überholt worden | Kontakte | Stopps | Liga-Kontakte Gen 1-5 → letzte 5 | Ausfälle');
-  console.log('-----|-----------|---------|-------|----------|-----------|--------|----------|-----------------|----------|--------|----------------------------------|---------');
+  console.log('Seed | Team      | im Ziel | Siege | Distanz  | als Geist | Kosten | Regel    | St/Rd | leer | Überholt | überholt worden | Kontakte | Stopps | Liga-Kontakte Gen 1-5 → letzte 5 | Ausfälle');
+  console.log('-----|-----------|---------|-------|----------|-----------|--------|----------|-------|------|----------|-----------------|----------|--------|----------------------------------|---------');
   let passed = 0, problems = 0;
   const allPasses = [];
+  const byTeam = Object.fromEntries(TEAMS.map((t) => [t.id, { ghost: 0, rule: 0, dry: 0, stops: 0, laps: 0 }]));
   for (const r of results) {
     for (const team of TEAMS) {
       const t = r.teams[team.id];
@@ -234,9 +270,12 @@ if (process.send) {
       console.log([
         String(r.seed).padStart(4), team.name.padEnd(9), `${t.finished}/${RACE_TRACKS.length}`.padEnd(7), String(t.wins).padEnd(5),
         `${Math.round(t.distance)} m`.padEnd(8), `${Math.round(t.ghost)} m`.padEnd(9), cost.padEnd(6),
+        `${Math.round(t.rule)} m`.padEnd(8), f(t.ghostStops / Math.max(1, t.ghostLaps), 2).padEnd(5), String(t.dry).padEnd(4),
         f(t.overtakes).padEnd(8), f(t.overtaken).padEnd(15), f(t.contacts).padEnd(8), f(t.stops).padEnd(6),
         `${f(trend.first)} → ${f(trend.last)}`.padEnd(32), reasons,
       ].join(' | '));
+      const b = byTeam[team.id];
+      b.ghost += t.ghost; b.rule += t.rule; b.dry += t.dry; b.stops += t.ghostStops; b.laps += t.ghostLaps;
     }
     const h = r.hits;
     console.log(`     | Alle vier im Ziel: ${r.allFinished} von ${RACE_TRACKS.length} · Überholmanöver je Rennen: ${r.passesPerRace.join(', ')} · Schwierigkeit ${r.difficulty}`);
@@ -248,6 +287,15 @@ if (process.send) {
     for (const p of r.problems) console.log(`     ! ${p}`);
   }
   const passMean = mean(allPasses);
+  console.log('\nBoxenfunk gegen die Regel „Box unter 1,5 Runden Sprit“ (Geisterrennen, dieselben Autos, dasselbe Tempo; Mittel aller Startwerte):');
+  let behind = 0;
+  for (const team of TEAMS) {
+    const b = byTeam[team.id];
+    const diff = b.rule > 0 ? (b.ghost / b.rule - 1) * 100 : NaN;
+    if (!(b.ghost >= b.rule)) behind++;
+    console.log(`  ${team.name.padEnd(9)} Netz ${Math.round(b.ghost / results.length)} m, Regel ${Math.round(b.rule / results.length)} m (${diff >= 0 ? '+' : ''}${f(diff)} %) · ${f(b.stops / Math.max(1, b.laps), 2)} Stopps je Runde · ${b.dry}× leerer Tank (Verkehr und Geister)`);
+  }
+  console.log(`Teams mindestens so weit wie die Regel: ${TEAMS.length - behind} von ${TEAMS.length} (berichtet, nicht gefordert; siehe docs/boxenfunk-nachweis.md).`);
   console.log(`\nSelbstprüfung von Rangliste, Zählern und Stints gegen die Simulation: ${problems === 0 ? 'ohne Abweichung' : `${problems} Abweichung(en)`}.`);
   console.log(`Überholmanöver im Mittel aller ${allPasses.length} Rennen: ${f(passMean, 2)} je Rennen (gefordert: mindestens 1).`);
   console.log(`${passed} von ${seeds} Startwerten mit mindestens einem Rennen, in dem alle vier ins Ziel kamen.`);
